@@ -32,7 +32,7 @@ export function CoverImage({
       fallback={
         <div
           className={cn(
-            'size-full grid place-content-center bg-accent-foreground',
+            'size-full grid place-content-center bg-accent',
             roundedMap[rounded],
           )}
         >

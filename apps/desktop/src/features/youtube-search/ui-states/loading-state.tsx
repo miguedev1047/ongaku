@@ -1,7 +1,7 @@
 import { cn } from 'cn'
 import { Skeleton } from '@ongaku/ui'
 import { Spinner } from '@ongaku/ui'
-import { Item, ItemActions, ItemContent, ItemMedia } from '@ongaku/ui'
+import { YoutubeResultsGrid } from '@/features/youtube-search/components/results-grid'
 import { YoutubeIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
@@ -22,24 +22,31 @@ export function YoutubeItemSkeleton({
   className,
 }: YoutubeItemSkeletonProps) {
   return (
-    <Item
+    <div
+      aria-hidden='true'
       className={cn(
-        'pointer-events-none select-none',
+        'pointer-events-none relative min-w-0 select-none rounded-lg border border-border/60 bg-card/60 p-2 pb-3',
         className,
       )}
     >
-      <ItemMedia variant='image'>
-        <Skeleton className='size-full rounded-sm' />
-      </ItemMedia>
-      <ItemContent className='gap-1.5'>
-        <Skeleton className={cn('h-3.5 rounded-sm', titleWidth)} />
-        <Skeleton className={cn('h-3 rounded-sm opacity-60', channelWidth)} />
-      </ItemContent>
-      <ItemActions className='gap-2'>
-        <Skeleton className={cn('h-3 rounded-sm opacity-50', durationWidth)} />
-        <Skeleton className='size-7 rounded-md opacity-60' />
-      </ItemActions>
-    </Item>
+      <div className='relative aspect-video overflow-hidden rounded-md'>
+        <Skeleton className='size-full' />
+        <Skeleton className='absolute top-2 left-2 size-4 bg-muted-foreground/15' />
+        <Skeleton
+          className={cn(
+            'absolute right-2 bottom-2 h-5 bg-muted-foreground/15',
+            durationWidth,
+          )}
+        />
+      </div>
+      <div className='mt-2 flex h-5 items-center pr-10'>
+        <Skeleton className={cn('h-3.5 max-w-full', titleWidth)} />
+      </div>
+      <div className='mt-0.5 flex h-4 items-center pr-10'>
+        <Skeleton className={cn('h-3 max-w-full opacity-60', channelWidth)} />
+      </div>
+      <Skeleton className='absolute right-2 bottom-2 size-8 opacity-60' />
+    </div>
   )
 }
 
@@ -66,16 +73,22 @@ export function YoutubeSearchSkeleton({
   const { t } = useTranslation()
 
   return (
-    <ul
-      className={cn('space-y-1 w-full', className)}
+    <YoutubeResultsGrid
+      className={className}
       aria-label={t('youtube_search.loading')}
       aria-busy='true'
+      toolbar={
+        <div className='flex h-4 items-center gap-2' aria-hidden='true'>
+          <Skeleton className='size-4' />
+          <Skeleton className='h-3 w-24' />
+        </div>
+      }
     >
       {Array.from({ length: count }).map((_, index) => {
         const item =
           DEFAULT_SKELETON_ITEMS[index % DEFAULT_SKELETON_ITEMS.length]
         return (
-          <li key={index}>
+          <li key={index} className='min-w-0'>
             <YoutubeItemSkeleton
               titleWidth={item.titleWidth}
               channelWidth={item.channelWidth}
@@ -84,7 +97,7 @@ export function YoutubeSearchSkeleton({
           </li>
         )
       })}
-    </ul>
+    </YoutubeResultsGrid>
   )
 }
 
@@ -180,12 +193,7 @@ export function YoutubeLoading({
     )
   }
 
-  return (
-    <YoutubeSearchSkeleton
-      count={count}
-      className={className}
-    />
-  )
+  return <YoutubeSearchSkeleton count={count} className={className} />
 }
 
 export function SearchPending() {

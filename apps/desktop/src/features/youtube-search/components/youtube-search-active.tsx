@@ -14,7 +14,7 @@ export function YoutubeSearchActive({
 
   return (
     <RouteSection direction='row' gap='md'>
-      <div className='flex-1 min-h-0 overflow-hidden'>
+      <div className='flex-1 min-h-0 min-w-0 overflow-hidden'>
         <SearchResultsSection query={initialQuery} />
       </div>
       <ActiveTrackSidebar track={activeTrack} />

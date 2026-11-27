@@ -9,9 +9,14 @@ interface ActiveTrackSidebarProps {
 export function ActiveTrackSidebar({ track }: ActiveTrackSidebarProps) {
   return (
     <Show when={track}>
-      <aside className='hidden md:flex w-72 lg:w-80 xl:w-96 h-full shrink-0 flex-col overflow-y-auto no-scrollbar'>
-        <YoutubeSongInfo />
-      </aside>
+      {(activeTrack) => (
+        <aside
+          aria-label='Current YouTube track'
+          className='hidden h-full w-72 shrink-0 flex-col overflow-y-auto no-scrollbar md:flex lg:w-80 xl:w-96'
+        >
+          <YoutubeSongInfo key={activeTrack.id} />
+        </aside>
+      )}
     </Show>
   )
 }

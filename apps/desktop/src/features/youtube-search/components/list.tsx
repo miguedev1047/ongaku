@@ -1,8 +1,13 @@
 import { youtubeSearchQueryOpts } from '@/features/youtube-search/queries'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useSearch } from '@tanstack/react-router'
-import { SearchSongsList } from '@/features/youtube-search/components/search-songs-list'
+import { useEffect } from 'react'
+import { YoutubeResultsGrid } from '@/features/youtube-search/components/results-grid'
+import { SearchYoutubeItem } from '@/features/youtube-search/components/item'
+import { SearchBatchBar } from '@/features/youtube-search/components/search-songs-list/search-batch-bar'
+import { useSearchBatchStore } from '@/features/youtube-search/stores/use-search-batch'
 import {
+  Checkbox,
   Empty,
   EmptyDescription,
   EmptyHeader,
@@ -27,6 +32,16 @@ export function SearchYoutubeList({ query }: SearchYoutubeListProps = {}) {
     youtubeSearchQueryOpts(activeQuery),
   )
   const results = rawResults ?? []
+  const allSelected = useSearchBatchStore((state) =>
+    state.isAllSelected(results),
+  )
+  const selectAll = useSearchBatchStore((state) => state.selectAll)
+
+  useEffect(() => {
+    const clearSelection = useSearchBatchStore.getState().clear
+    clearSelection()
+    return clearSelection
+  }, [activeQuery])
 
   return (
     <Show
@@ -47,7 +62,27 @@ export function SearchYoutubeList({ query }: SearchYoutubeListProps = {}) {
         </div>
       }
     >
-      <SearchSongsList data={results} />
+      <>
+        <YoutubeResultsGrid
+          toolbar={
+            <label className='flex w-fit cursor-pointer items-center gap-2 text-xs text-muted-foreground'>
+              <Checkbox
+                checked={allSelected}
+                onCheckedChange={() => selectAll(results)}
+                className='size-4 cursor-pointer accent-primary'
+              />
+              {t('common.select_all_songs')}
+            </label>
+          }
+        >
+          {results.map((item) => (
+            <li key={item.id} className='min-w-0'>
+              <SearchYoutubeItem item={item} />
+            </li>
+          ))}
+        </YoutubeResultsGrid>
+        <SearchBatchBar />
+      </>
     </Show>
   )
 }
