@@ -5,6 +5,7 @@ import type { TPlaylistSong } from '@/features/playlist-songs/types'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Music3Icon } from '@hugeicons/core-free-icons'
+import { CoverWrapper } from '@/features/playlist-songs/components'
 
 export interface PlaylistHeroCoverProps {
   coverUrl?: string
@@ -38,17 +39,14 @@ export function PlaylistHeroCover({
       )}
     >
       <Show when={hasShowCover && coverUrl}>
-        <figure
-          className={cn(
-            'size-24 sm:size-32 md:size-36 lg:size-40 shrink-0 overflow-hidden rounded-lg shadow-md border border-border/20',
-          )}
-        >
+        <CoverWrapper currentSong={currentSong}>
           <CoverImage
             src={coverUrl}
             alt={coverAlt}
             className={cn('size-full object-cover')}
+            hovered
           />
-        </figure>
+        </CoverWrapper>
       </Show>
 
       <div className={cn('space-y-1.5 sm:space-y-2 min-w-0 flex-1')}>

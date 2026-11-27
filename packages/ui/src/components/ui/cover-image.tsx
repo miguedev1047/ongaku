@@ -6,6 +6,7 @@ import { Show } from '../../components/utility/show'
 
 interface CoverImageProps extends React.ComponentProps<'img'> {
   rounded?: 'none' | 'sm' | 'md' | 'lg'
+  hovered?: boolean
 }
 
 const roundedMap = {
@@ -20,6 +21,7 @@ export function CoverImage({
   src,
   alt,
   rounded = 'none',
+  hovered = false,
   ...props
 }: CoverImageProps) {
   const [error, setError] = useState(false)
@@ -43,7 +45,12 @@ export function CoverImage({
         alt={alt}
         loading='lazy'
         decoding='async'
-        className={cn('size-full object-cover', roundedMap[rounded], className)}
+        data-hovered={hovered}
+        className={cn(
+          'size-full object-cover data-[hovered=true]:hover:scale-110 data-[hovered=true]:duration-200 data-[hovered=true]:ease-in-out',
+          roundedMap[rounded],
+          className,
+        )}
         onError={() => setError(true)}
         {...props}
       />
