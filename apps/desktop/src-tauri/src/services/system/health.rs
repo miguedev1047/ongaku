@@ -63,13 +63,6 @@ pub fn get_system_health(server_port: u16) -> Result<SystemHealthInfo, ServiceEr
             writable: check_dir_writable(&app_paths.db_dir),
         },
         DirectoryHealth {
-            id: "cache".to_string(),
-            name: "Pictures Cache".to_string(),
-            path: app_paths.cache_pictures_dir.to_string_lossy().to_string(),
-            exists: app_paths.cache_pictures_dir.exists(),
-            writable: check_dir_writable(&app_paths.cache_pictures_dir),
-        },
-        DirectoryHealth {
             id: "binaries".to_string(),
             name: "Binaries & Tools".to_string(),
             path: app_paths.bin_dir.to_string_lossy().to_string(),

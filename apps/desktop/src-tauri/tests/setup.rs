@@ -27,8 +27,8 @@ fn test_ensure_dirs_creates_all_required_directories() {
     assert!(get_library_dir().exists(), "library dir must exist");
     assert!(get_cache_dir().exists(), "cache dir must exist");
     assert!(
-        get_cache_pictures_dir().exists(),
-        "cache pictures dir must exist"
+        !get_cache_pictures_dir().exists(),
+        "legacy pictures cache must not be created"
     );
     assert!(get_bin_dir().exists(), "bin dir must exist");
     assert!(get_config_dir().exists(), "config dir must exist");
@@ -78,6 +78,17 @@ fn test_db_init_and_sync_in_setup() {
 
     let pool = pool_result.unwrap();
     let conn = pool.get().expect("Should acquire DB connection from pool");
+
+    assert_eq!(
+        tauri_app_lib::db::queries::get_config(&conn, "library_schema_version")
+            .unwrap()
+            .as_deref(),
+        Some("2")
+    );
+    let schema: serde_json::Value =
+        serde_json::from_slice(&fs::read(app_dir.join("config/library-schema.json")).unwrap())
+            .unwrap();
+    assert_eq!(schema["version"], 2);
 
     // Verify tables exist and can be queried
     let config = get_all_config(&conn);

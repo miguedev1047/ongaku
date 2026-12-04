@@ -1,16 +1,16 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::Path;
 use std::time::Instant;
 
 use rayon::prelude::*;
-use rusqlite::{params, Connection, Result};
+use rusqlite::{params, Connection};
 
-use super::cleanup::cleanup_orphan_covers;
+use super::discovery::discover_songs;
 use crate::helpers::{
-    created_time, extract_song_id, extract_song_metadata, extract_song_name, get_library_dir,
-    is_audio_file, normalize_path,
+    canonicalize_path, extract_song_metadata, extract_song_name, get_library_dir, normalize_path,
 };
+use crate::services::errors::ServiceError;
 
 #[derive(Debug, Clone)]
 pub struct SyncStats {
@@ -18,15 +18,6 @@ pub struct SyncStats {
     pub deleted_songs: usize,
     pub deleted_playlists: usize,
     pub elapsed_ms: u128,
-}
-
-struct DiscoveredFile {
-    id: String,
-    path: PathBuf,
-    file_name: String,
-    file_size: u64,
-    mtime: i64,
-    created_at: i64,
 }
 
 struct ParsedSong {
@@ -42,12 +33,19 @@ struct ParsedSong {
     created_at: i64,
 }
 
-pub fn sync_library(conn: &mut Connection) -> Result<SyncStats> {
+pub fn sync_library(conn: &mut Connection) -> Result<SyncStats, ServiceError> {
+    sync_library_from(conn, &get_library_dir())
+}
+
+pub(crate) fn sync_library_from(
+    conn: &mut Connection,
+    library: &Path,
+) -> Result<SyncStats, ServiceError> {
     let start_time = Instant::now();
-    let library_dir = normalize_path(&get_library_dir());
+    let library_dir = normalize_path(library);
 
     if !library_dir.exists() {
-        let _ = fs::create_dir_all(&library_dir);
+        fs::create_dir_all(&library_dir)?;
         return Ok(SyncStats {
             added_or_updated: 0,
             deleted_songs: 0,
@@ -56,43 +54,9 @@ pub fn sync_library(conn: &mut Connection) -> Result<SyncStats> {
         });
     }
 
-    let mut discovered_files = Vec::new();
+    let library_dir = canonicalize_path(&library_dir)?;
     let mut ids_on_disk = HashSet::new();
-
-    if let Ok(entries) = fs::read_dir(&library_dir) {
-        for entry in entries.flatten() {
-            let sub_path = normalize_path(&entry.path());
-            if sub_path.is_file() && is_audio_file(&sub_path) {
-                let file_name = entry.file_name().to_string_lossy().to_string();
-                let meta = entry.metadata().ok();
-
-                let file_size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
-                let mtime = meta
-                    .as_ref()
-                    .and_then(|m| m.modified().ok())
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| d.as_millis() as i64)
-                    .unwrap_or(0);
-                let created_at = created_time(entry.metadata()) as i64;
-
-                let mut id = extract_song_id(&file_name);
-                if id.is_empty() {
-                    id = format!("{}", mtime);
-                }
-
-                ids_on_disk.insert(id.clone());
-
-                discovered_files.push(DiscoveredFile {
-                    id,
-                    path: sub_path,
-                    file_name,
-                    file_size,
-                    mtime,
-                    created_at,
-                });
-            }
-        }
-    }
+    let mut discovered_files = discover_songs(&library_dir)?;
 
     let mut existing_songs: HashMap<String, (String, i64, i64)> = HashMap::new();
     {
@@ -109,10 +73,20 @@ pub fn sync_library(conn: &mut Connection) -> Result<SyncStats> {
         }
     }
 
+    // Keep the indexed file when both layouts contain the same song ID.
+    discovered_files.sort_by_key(|file| {
+        !existing_songs
+            .get(&file.id)
+            .is_some_and(|(path, _, _)| Path::new(path) == file.path)
+    });
+
     let mut files_to_parse = Vec::new();
     let mut paths_to_relocate: Vec<(String, String, String)> = Vec::new();
 
     for file in discovered_files {
+        if !ids_on_disk.insert(file.id.clone()) {
+            continue;
+        }
         let path_str = file.path.to_string_lossy().to_string();
         if let Some((saved_path, saved_mtime, saved_size)) = existing_songs.get(&file.id) {
             if *saved_mtime == file.mtime && *saved_size == file.file_size as i64 {
@@ -198,8 +172,6 @@ pub fn sync_library(conn: &mut Connection) -> Result<SyncStats> {
     }
 
     tx.commit()?;
-
-    let _ = cleanup_orphan_covers(conn);
 
     Ok(SyncStats {
         added_or_updated: added_count,

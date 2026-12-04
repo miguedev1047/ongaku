@@ -116,9 +116,7 @@ pub fn get_staging_dir() -> PathBuf {
 }
 
 pub fn get_cache_pictures_dir() -> PathBuf {
-    let dir = get_cache_dir().join("pictures");
-    let _ = fs::create_dir_all(&dir);
-    dir
+    get_cache_dir().join("pictures")
 }
 
 pub fn get_cache_thumbs_dir() -> PathBuf {

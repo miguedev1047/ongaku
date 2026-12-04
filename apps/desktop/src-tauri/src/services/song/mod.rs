@@ -1,3 +1,6 @@
+mod legacy_layout;
+mod layout_version;
+pub(crate) use layout_version::ensure_library_schema;
 pub mod delete;
 pub mod helpers;
 pub mod indexing;

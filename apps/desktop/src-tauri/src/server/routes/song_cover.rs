@@ -1,5 +1,3 @@
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use axum::{
     body::Body,
     extract::{Query, Request},
@@ -11,83 +9,80 @@ use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
 use crate::helpers::{
-    encode_webp, extract_cover, get_cache_pictures_dir, get_library_dir, resolve_inside,
-    resolve_song_id, ResolveError,
+    canonicalize_path, ensure_default_song_cover, extract_song_id, get_library_dir, resolve_inside,
+    song_photo_path, verify_regular_file_inside, ResolveError,
 };
-
-static COVER_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Deserialize)]
 pub struct SongCoverApi {
-    path: String,
-    id: String,
+    pub(crate) path: String,
+    pub(crate) id: String,
 }
 
-fn resolve_song_path(params: &SongCoverApi) -> Result<std::path::PathBuf, StatusCode> {
-    resolve_inside(&get_library_dir(), &params.path).map_err(|err| match err {
+fn resolve_song_path(
+    library: &std::path::Path,
+    params: &SongCoverApi,
+) -> Result<std::path::PathBuf, StatusCode> {
+    resolve_inside(library, &params.path).map_err(|err| match err {
         ResolveError::NotFound => StatusCode::NOT_FOUND,
         ResolveError::OutsideRoot => StatusCode::FORBIDDEN,
     })
 }
 
-fn build_cover(song_path: &std::path::Path, cached: &std::path::Path) -> Result<(), StatusCode> {
-    let picture = extract_cover(song_path).ok_or(StatusCode::NOT_FOUND)?;
-    let webp = encode_webp(&picture)?;
-
-    let dir = cached.parent().ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
-    std::fs::create_dir_all(dir).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-    let seq = COVER_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = cached.with_extension(format!("{}.{:x}.tmp", std::process::id(), seq));
-
-    std::fs::write(&tmp, &webp).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    std::fs::rename(&tmp, cached).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-    Ok(())
-}
-
-use axum::http::header::{CACHE_CONTROL, HeaderValue};
+use axum::http::header::{HeaderValue, CACHE_CONTROL};
 
 pub async fn get_song_cover(
     Query(params): Query<SongCoverApi>,
     req: Request<Body>,
 ) -> Result<impl IntoResponse, StatusCode> {
-    if !resolve_song_id(&params.id) {
+    serve_song_cover(params, req, &get_library_dir()).await
+}
+
+pub(crate) async fn serve_song_cover(
+    params: SongCoverApi,
+    req: Request<Body>,
+    library: &std::path::Path,
+) -> Result<impl IntoResponse, StatusCode> {
+    if params.id.is_empty() {
         return Err(StatusCode::BAD_REQUEST);
     }
 
-    let cache_pictures_dir = get_cache_pictures_dir();
-    let cached = cache_pictures_dir.join(format!("{}.webp", params.id));
+    let song_path = resolve_song_path(library, &params)?;
+    let library = canonicalize_path(library).map_err(|_| StatusCode::NOT_FOUND)?;
+    if song_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(extract_song_id)
+        .as_deref()
+        != Some(&params.id)
+    {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let cached = song_photo_path(&library, &song_path).ok_or(StatusCode::NOT_FOUND)?;
+    match verify_regular_file_inside(&library, &cached) {
+        Ok(_) | Err(ResolveError::NotFound) => {}
+        Err(ResolveError::OutsideRoot) => return Err(StatusCode::FORBIDDEN),
+    }
 
-    let response = if cached.is_file() {
-        ServeFile::new(&cached)
-            .oneshot(req)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    } else {
-        let song_path = resolve_song_path(&params)?;
-
-        let cached_for_task = cached.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            if !cached_for_task.is_file() {
-                build_cover(&song_path, &cached_for_task)?;
-            }
-            Ok::<(), StatusCode>(())
+    if !cached.is_file() {
+        let generated = tauri::async_runtime::spawn_blocking(move || {
+            ensure_default_song_cover(&library, &song_path)
         })
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        if !generated {
+            return Err(StatusCode::NOT_FOUND);
+        }
+    }
 
-        ServeFile::new(&cached)
-            .oneshot(req)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    };
-
+    let response = ServeFile::new(cached)
+        .oneshot(req)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let mut res = response.into_response();
-    res.headers_mut().insert(
-        CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=31536000, immutable"),
-    );
+    res.headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
 
     Ok(res)
 }

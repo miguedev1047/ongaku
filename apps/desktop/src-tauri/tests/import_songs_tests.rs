@@ -122,22 +122,29 @@ fn test_copy_and_import_songs_flow() {
     let library_dir = app_temp.join("library");
     assert!(library_dir.exists());
 
-    let entries: Vec<_> = fs::read_dir(&library_dir)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
-        .collect();
-
-    assert_eq!(entries.len(), 2);
-    assert!(entries
-        .iter()
-        .any(|e| e.starts_with("Track One [") && e.ends_with("].mp3")));
-    assert!(entries
-        .iter()
-        .any(|e| e.starts_with("Track Two [") && e.ends_with("].ogg")));
-
+    assert_eq!(fs::read_dir(&library_dir).unwrap().count(), 2);
     let conn = pool.get().unwrap();
     let pl_songs = tauri_app_lib::db::queries::get_playlist_songs(&conn, "Favorites").unwrap();
     assert_eq!(pl_songs.len(), 2);
+
+    for (source, ext) in [(&song1, "mp3"), (&song2, "ogg")] {
+        let file_name = generate_imported_filename(source, &library_dir).unwrap();
+        let stem = std::path::Path::new(&file_name).file_stem().unwrap();
+        let folder = library_dir.join(stem);
+        let audio = folder.join(&file_name);
+        assert_eq!(audio.extension().unwrap(), ext);
+        assert_eq!(fs::read(&audio).unwrap(), fs::read(source).unwrap());
+        assert!(folder
+            .join(format!(
+                "photos-{}",
+                tauri_app_lib::helpers::song_layout_id(&audio).unwrap()
+            ))
+            .is_dir());
+        let audio = audio.canonicalize().unwrap();
+        assert!(pl_songs
+            .iter()
+            .any(|song| { std::path::Path::new(&song.path).canonicalize().unwrap() == audio }));
+    }
 
     // 1. Re-importing same songs into the same playlist: should be skipped with 0 new copies
     let result_reimport =
@@ -159,6 +166,52 @@ fn test_copy_and_import_songs_flow() {
         .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
         .collect();
     assert_eq!(entries_after.len(), 2);
+
+    let track = &pl_songs[0];
+    let audio = std::path::Path::new(&track.path);
+    let package = audio.parent().unwrap();
+    let photo = package
+        .join(format!("photos-{}", track.id))
+        .join(format!("{}.webp", track.id));
+    fs::write(&photo, b"cover").unwrap();
+    fs::write(photo.with_file_name("imported.webp"), b"imported cover").unwrap();
+    tauri_app_lib::services::song::delete_song_from_library(&conn, &track.id).unwrap();
+    assert!(!package.exists());
+    assert!(std::path::Path::new(&pl_songs[1].path).is_file());
+
+    use tauri_app_lib::services::batch::{batch_delete_songs, BatchDeleteSongItem};
+    let shared = &pl_songs[1];
+    let audio = std::path::Path::new(&shared.path);
+    let package = audio.parent().unwrap();
+    let extra = package.join(format!("photos-{}/imported.webp", shared.id));
+    fs::write(&extra, b"another cover").unwrap();
+
+    let item = || BatchDeleteSongItem {
+        path: shared.path.clone(),
+        id: Some(shared.id.clone()),
+    };
+    let first = batch_delete_songs(&conn, vec![item()], Some("Favorites".into())).unwrap();
+    assert_eq!(first.success_count, 1);
+    assert!(audio.is_file());
+    assert!(extra.is_file());
+
+    let unexpected = package.join("Other track.mp3");
+    fs::write(&unexpected, b"unrelated audio").unwrap();
+    let rejected = batch_delete_songs(&conn, vec![item()], Some("Roadtrip".into())).unwrap();
+    assert_eq!(rejected.failed_count, 1);
+    assert_eq!(
+        tauri_app_lib::db::queries::get_playlist_songs(&conn, "Roadtrip")
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(audio.is_file());
+    assert!(unexpected.is_file());
+
+    fs::remove_file(unexpected).unwrap();
+    let last = batch_delete_songs(&conn, vec![item()], Some("Roadtrip".into())).unwrap();
+    assert_eq!(last.success_count, 1);
+    assert!(!package.exists());
 
     let _ = fs::remove_dir_all(&app_temp);
     let _ = fs::remove_dir_all(&src_temp);
@@ -251,5 +304,84 @@ fn test_chunked_import_boundary_preserves_order_and_positions() {
     let _ = fs::remove_dir_all(&src_temp);
     if let Some(config_base) = dirs::config_dir() {
         let _ = fs::remove_file(config_base.join("ongaku").join("location.txt"));
+    }
+}
+
+#[test]
+fn startup_migrates_audio_and_cached_artwork_once() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    let app = unique_temp_dir();
+    set_app_dir(app.clone()).unwrap();
+    let library = app.join("library");
+    let cache = app.join("cache/pictures");
+    let db = app.join("db/ongaku.db");
+    fs::create_dir_all(&library).unwrap();
+    fs::create_dir_all(&cache).unwrap();
+    fs::create_dir_all(db.parent().unwrap()).unwrap();
+
+    let original = library.join("Ashura-chan [ZtHOFiwKl0Y].mp3");
+    fs::write(&original, b"audio").unwrap();
+    fs::write(cache.join("ZtHOFiwKl0Y.webp"), b"default cover").unwrap();
+    fs::write(library.join("Solo [loose].mp3"), b"unassigned song").unwrap();
+
+    {
+        let pool = init_db(&db).unwrap();
+        let mut conn = pool.get().unwrap();
+        tauri_app_lib::db::sync::sync_library(&mut conn).unwrap();
+        use tauri_app_lib::db::queries::{add_song_to_playlist, create_playlist_in_db};
+        for playlist in ["Favorites", "Roadtrip"] {
+            create_playlist_in_db(&conn, playlist).unwrap();
+            add_song_to_playlist(&conn, playlist, "ZtHOFiwKl0Y").unwrap();
+        }
+    }
+
+    let version_json = app.join("config/library-schema.json");
+    fs::create_dir_all(version_json.parent().unwrap()).unwrap();
+    // A JSON file by itself cannot cause Ongaku to skip a required migration.
+    fs::write(&version_json, r#"{"version":2}"#).unwrap();
+    let folder = library.join("Ashura-chan [ZtHOFiwKl0Y]");
+    let photo_folder = folder.join("photos-ZtHOFiwKl0Y");
+    for startup in 0..2 {
+        let pool = tauri_app_lib::db::init_and_sync_db(&db).unwrap();
+        let conn = pool.get().unwrap();
+        for playlist in ["Favorites", "Roadtrip"] {
+            let songs = tauri_app_lib::db::queries::get_playlist_songs(&conn, playlist).unwrap();
+            assert_eq!(songs.len(), 1);
+            assert_eq!(
+                std::path::Path::new(&songs[0].path).canonicalize().unwrap(),
+                folder
+                    .join(original.file_name().unwrap())
+                    .canonicalize()
+                    .unwrap()
+            );
+        }
+        assert_eq!(
+            fs::read(photo_folder.join("ZtHOFiwKl0Y.webp")).unwrap(),
+            b"default cover"
+        );
+        assert!(!cache.exists());
+        assert!(!original.exists());
+        assert!(library.join("Solo [loose]/Solo [loose].mp3").is_file());
+        assert_eq!(
+            tauri_app_lib::db::queries::get_config(&conn, "library_schema_version")
+                .unwrap()
+                .as_deref(),
+            Some("2")
+        );
+        let schema: serde_json::Value =
+            serde_json::from_slice(&fs::read(&version_json).unwrap()).unwrap();
+        assert_eq!(schema["version"], 2);
+        let extra = photo_folder.join("imported.webp");
+        if startup == 0 {
+            fs::write(&extra, b"extra cover").unwrap();
+            fs::write(&version_json, b"invalid json").unwrap();
+        } else {
+            assert_eq!(fs::read(extra).unwrap(), b"extra cover");
+        }
+    }
+
+    let _ = fs::remove_dir_all(&app);
+    if let Some(config_base) = dirs::config_dir() {
+        let _ = fs::remove_file(config_base.join("ongaku/location.txt"));
     }
 }

@@ -8,7 +8,6 @@ use tauri_app_lib::db::queries::{
 };
 use tauri_app_lib::db::schema::init_schema;
 use tauri_app_lib::db::sync::sync_library;
-use tauri_app_lib::helpers::get_cache_pictures_dir;
 
 static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -206,8 +205,11 @@ fn test_shared_song_cover_and_entry_survives_playlist_deletion() {
     add_song_to_playlist(&conn, "Playlist B", "rick-astley-123").unwrap();
 
     // 4. Create dummy cover file in cache/pictures/
-    let cover_dir = get_cache_pictures_dir();
-    let _ = fs::create_dir_all(&cover_dir);
+    let cover_dir = std::env::temp_dir().join(format!(
+        "ongaku-shared-cover-test-{}",
+        std::process::id()
+    ));
+    fs::create_dir(&cover_dir).unwrap();
     let cover_file = cover_dir.join("rick-astley-123.webp");
     fs::write(&cover_file, b"FAKE_WEBP_IMAGE_DATA").unwrap();
     assert!(cover_file.exists());
@@ -235,7 +237,8 @@ fn test_shared_song_cover_and_entry_survives_playlist_deletion() {
     assert!(cover_file.exists(), "Cover file MUST NOT be deleted when a playlist is deleted");
 
     // 7. Cleanup
-    let _ = fs::remove_file(&cover_file);
+    fs::remove_file(&cover_file).unwrap();
+    fs::remove_dir(&cover_dir).unwrap();
 }
 
 #[test]

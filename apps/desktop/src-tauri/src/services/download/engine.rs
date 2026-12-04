@@ -8,7 +8,7 @@ use tokio::process::Command;
 use super::helpers::{locate_staged_mp3, parse_progress_line, validate_task_id};
 use super::models::DownloadProgress;
 use crate::constants::ALLOWED_YTDLP_EXTRACTORS;
-use crate::helpers::{canonicalize_path, get_bin_dir, get_staging_dir, prepare_secure_dir};
+use crate::helpers::{get_bin_dir, get_staging_dir, prepare_secure_dir, prepare_song_path};
 use crate::services::errors::ServiceError;
 use crate::services::system::ensure_binaries;
 use crate::services::youtube::helpers::{clean_youtube_url, validate_youtube_url};
@@ -159,20 +159,10 @@ where
         }
     };
 
-    let canonical_target_dir = canonicalize_path(target_dir).map_err(|err| {
+    let dest_file = prepare_song_path(target_dir, Path::new(&file_name)).map_err(|err| {
         let _ = fs::remove_dir_all(&staging_task_dir);
-        ServiceError::Execution(format!("Target directory is invalid: {err}"))
+        ServiceError::Io(err)
     })?;
-    let dest_file = canonical_target_dir.join(&file_name);
-
-    if let Ok(dest_meta) = fs::symlink_metadata(&dest_file) {
-        if dest_meta.file_type().is_symlink() {
-            let _ = fs::remove_dir_all(&staging_task_dir);
-            return Err(ServiceError::Execution(
-                "Refusing to overwrite symlink in target directory".to_string(),
-            ));
-        }
-    }
 
     if fs::rename(&src_file, &dest_file).is_err() {
         if let Err(copy_err) = fs::copy(&src_file, &dest_file) {

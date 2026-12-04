@@ -1,12 +1,15 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::Emitter;
 
 use super::helpers::generate_imported_filename;
 use super::models::{ImportProgressPayload, ImportSongsResult, IMPORT_CHUNK_SIZE};
 use crate::db::DbPool;
-use crate::helpers::{extract_song_id, get_library_dir, is_audio_file, validate_name};
+use crate::helpers::{
+    canonicalize_path, ensure_default_song_cover, extract_song_id, get_library_dir, is_audio_file,
+    prepare_song_path, validate_name,
+};
 use crate::services::errors::ServiceError;
 
 pub fn copy_and_import_songs(
@@ -26,11 +29,8 @@ pub fn copy_and_import_songs_with_app(
     let clean_playlist_name = validate_name(playlist_name).map_err(ServiceError::Validation)?;
     let target_library_dir = get_library_dir();
 
-    if !target_library_dir.exists() {
-        fs::create_dir_all(&target_library_dir).map_err(|err| {
-            ServiceError::Execution(format!("Failed to create library folder: {err}"))
-        })?;
-    }
+    fs::create_dir_all(&target_library_dir)?;
+    let target_library_dir = canonicalize_path(&target_library_dir)?;
 
     let mut conn = db
         .get()
@@ -88,7 +88,6 @@ pub fn copy_and_import_songs_with_app(
                 }
             };
 
-            let dest_path = target_library_dir.join(&target_filename);
             let song_id = extract_song_id(&target_filename);
 
             let already_in_db: bool = conn
@@ -100,7 +99,20 @@ pub fn copy_and_import_songs_with_app(
                 .map(|c| c > 0)
                 .unwrap_or(false);
 
-            let file_exists_on_disk = dest_path.exists();
+            let dest_path = if already_in_db {
+                None
+            } else {
+                match prepare_song_path(&target_library_dir, Path::new(&target_filename)) {
+                    Ok(path) => Some(path),
+                    Err(err) => {
+                        result
+                            .failed_items
+                            .push(format!("Could not prepare folder for {src_path:?}: {err}"));
+                        continue;
+                    }
+                }
+            };
+            let file_exists_on_disk = dest_path.as_ref().is_some_and(|path| path.exists());
 
             if already_in_db || file_exists_on_disk {
                 let already_in_pl: bool = conn
@@ -124,8 +136,14 @@ pub fn copy_and_import_songs_with_app(
                 continue;
             }
 
+            let Some(dest_path) = dest_path else {
+                continue;
+            };
             match fs::copy(src_path, &dest_path) {
                 Ok(_) => {
+                    if let Err(err) = ensure_default_song_cover(&target_library_dir, &dest_path) {
+                        eprintln!("[ONGAKU]: Could not extract imported artwork: {err}");
+                    }
                     chunk_imported_ids.push(song_id);
                     result.imported_count += 1;
                     chunk_new_files_copied = true;

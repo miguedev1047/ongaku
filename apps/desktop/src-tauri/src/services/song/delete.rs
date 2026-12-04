@@ -1,9 +1,12 @@
-use std::fs::remove_file;
-use std::path::Path;
+use std::{fs::remove_file, path::Path};
+
+use rusqlite::OptionalExtension;
 
 use super::helpers::validate_song_id;
 use super::models::SongActionResponse;
-use crate::helpers::{extract_song_id, get_cache_pictures_dir, resolve_inside, validate_name};
+use crate::helpers::{
+    extract_song_id, get_cache_pictures_dir, remove_library_audio, resolve_inside, validate_name,
+};
 use crate::services::errors::ServiceError;
 
 pub fn remove_song_from_playlist(
@@ -14,23 +17,19 @@ pub fn remove_song_from_playlist(
     let safe_playlist_name = validate_name(playlist_name).map_err(ServiceError::Validation)?;
     let safe_song_id = validate_song_id(song_id)?;
 
-    let deleted_path_opt =
-        crate::db::queries::remove_song_from_playlist_with_ref_check(conn, &safe_playlist_name, &safe_song_id)
-            .map_err(ServiceError::Database)?;
-
-    if let Some(path) = deleted_path_opt {
-        let file = Path::new(&path);
-        if file.exists() {
-            let _ = remove_file(file);
+    let tx = conn.unchecked_transaction()?;
+    let deleted_path = crate::db::queries::remove_song_from_playlist_with_ref_check(
+        &tx,
+        &safe_playlist_name,
+        &safe_song_id,
+    )?;
+    if let Some(path) = deleted_path {
+        if let Some(response) = remove_audio(Path::new(&path))? {
+            return Ok(response);
         }
-
-        let cache_pictures_dir = get_cache_pictures_dir();
-        if let Ok(cover_path) = resolve_inside(&cache_pictures_dir, &format!("{safe_song_id}.webp")) {
-            if cover_path.exists() && cover_path.is_file() {
-                let _ = remove_file(cover_path);
-            }
-        }
+        remove_legacy_cover(&safe_song_id);
     }
+    tx.commit()?;
 
     Ok(SongActionResponse {
         code: "SUCCESS".into(),
@@ -44,47 +43,48 @@ pub fn delete_song_from_library(
 ) -> Result<SongActionResponse, ServiceError> {
     let safe_song_id = validate_song_id(song_id)?;
 
-    let song_path: Option<String> = conn
+    let tx = conn.unchecked_transaction()?;
+    let song_path: Option<String> = tx
         .query_row(
             "SELECT path FROM songs WHERE id = ?1",
             rusqlite::params![safe_song_id],
             |row| row.get(0),
         )
-        .ok();
+        .optional()?;
 
-    if let Some(ref p) = song_path {
-        let file = Path::new(p);
-        if file.exists() {
-            if let Err(err) = remove_file(file) {
-                if err.kind() == std::io::ErrorKind::PermissionDenied {
-                    return Ok(SongActionResponse {
-                        code: "LOCKED".into(),
-                        message:
-                            "The audio file is in use by another process. Please stop playback and retry."
-                                .into(),
-                    });
-                } else {
-                    return Err(ServiceError::Execution(format!(
-                        "Could not remove song file: {err}"
-                    )));
-                }
-            }
+    if let Some(path) = song_path {
+        if let Some(response) = remove_audio(Path::new(&path))? {
+            return Ok(response);
         }
     }
-
-    let cache_pictures_dir = get_cache_pictures_dir();
-    if let Ok(cover_path) = resolve_inside(&cache_pictures_dir, &format!("{safe_song_id}.webp")) {
-        if cover_path.exists() && cover_path.is_file() {
-            let _ = remove_file(cover_path);
-        }
-    }
-
-    let _ = crate::db::queries::delete_song_from_library(conn, &safe_song_id);
+    crate::db::queries::delete_song_from_library(&tx, &safe_song_id)?;
+    tx.commit()?;
+    remove_legacy_cover(&safe_song_id);
 
     Ok(SongActionResponse {
         code: "SUCCESS".into(),
         message: "Song deleted from library successfully".into(),
     })
+}
+
+fn remove_audio(path: &Path) -> Result<Option<SongActionResponse>, ServiceError> {
+    match remove_library_audio(path) {
+        Ok(()) => Ok(None),
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+            Ok(Some(SongActionResponse {
+                code: "LOCKED".into(),
+                message: "Could not remove the song folder. Close any app using it and retry."
+                    .into(),
+            }))
+        }
+        Err(err) => Err(err.into()),
+    }
+}
+
+fn remove_legacy_cover(song_id: &str) {
+    if let Ok(path) = resolve_inside(&get_cache_pictures_dir(), &format!("{song_id}.webp")) {
+        let _ = remove_file(path);
+    }
 }
 
 pub fn delete_song(

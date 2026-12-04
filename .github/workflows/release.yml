@@ -55,6 +55,15 @@ jobs:
       - name: Typecheck workspaces
         run: bun run typecheck
 
+      - name: Test song layout and sync on the host OS
+        if: matrix.platform != 'macos-latest' || contains(matrix.args, 'aarch64')
+        working-directory: apps/desktop/src-tauri
+        shell: bash
+        run: |
+          cargo test --locked --lib services::song::tests
+          cargo test --locked --lib server::routes::tests
+          cargo test --locked --test import_songs_tests
+
       - name: Verify updater signing key is configured
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

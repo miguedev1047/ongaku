@@ -2,7 +2,8 @@ use std::path::Path;
 
 use super::models::{LibrarySong, SyncLibraryResponse};
 use crate::helpers::{
-    created_time, extract_song_id, extract_song_metadata, extract_song_name, normalize_path,
+    canonicalize_path, created_time, ensure_default_song_cover, extract_song_id,
+    extract_song_metadata, extract_song_name, get_library_dir, normalize_path,
 };
 use crate::services::errors::ServiceError;
 use crate::services::playlist::PlaylistSong;
@@ -11,8 +12,10 @@ pub fn get_library_songs(conn: &rusqlite::Connection) -> Result<Vec<LibrarySong>
     crate::db::queries::get_all_songs(conn).map_err(ServiceError::Database)
 }
 
-pub fn sync_library_service(conn: &mut rusqlite::Connection) -> Result<SyncLibraryResponse, ServiceError> {
-    let stats = crate::db::sync::sync_library(conn).map_err(|e| ServiceError::Execution(e.to_string()))?;
+pub fn sync_library_service(
+    conn: &mut rusqlite::Connection,
+) -> Result<SyncLibraryResponse, ServiceError> {
+    let stats = crate::db::sync::sync_library(conn)?;
 
     Ok(SyncLibraryResponse {
         added_or_updated: stats.added_or_updated,
@@ -80,6 +83,15 @@ pub fn index_downloaded_song(
     playlist_name: &str,
 ) -> Result<PlaylistSong, ServiceError> {
     let clean_path = normalize_path(file_path);
+    if let Ok(library) = canonicalize_path(&get_library_dir()) {
+        if let Err(err) = ensure_default_song_cover(&library, &clean_path) {
+            eprintln!(
+                "[ONGAKU]: Could not extract artwork for {}: {err}",
+                clean_path.display()
+            );
+        }
+    }
+
     let file_name = clean_path
         .file_name()
         .map(|f| f.to_string_lossy().to_string())

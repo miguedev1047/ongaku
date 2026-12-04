@@ -2,12 +2,16 @@ mod fs;
 mod media;
 mod paths;
 mod setup;
+mod song_artwork;
+mod song_layout;
 mod validation;
 
 pub use fs::*;
 pub use media::*;
 pub use paths::*;
 pub use setup::*;
+pub use song_artwork::*;
+pub use song_layout::*;
 pub use validation::*;
 
 // Re-exports for backward-compatibility with other modules

@@ -1,3 +1,4 @@
+pub(crate) mod discovery;
 pub mod cleanup;
 pub mod engine;
 

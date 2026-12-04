@@ -1,4 +1,6 @@
 use std::fs::remove_file;
+
+use crate::helpers::remove_library_audio;
 use std::path::Path;
 
 use super::helpers::validate_name;
@@ -122,7 +124,7 @@ pub fn delete_playlist(
     for (song_id, path_str) in exclusive_songs {
         let file = Path::new(&path_str);
         if file.exists() {
-            let _ = remove_file(file);
+            let _ = remove_library_audio(file);
         }
 
         if let Ok(cover_path) = resolve_inside(&cache_pictures_dir, &format!("{song_id}.webp")) {
