@@ -1,6 +1,18 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useStreamingPlayerStore } from '@/features/player/stores/use-streaming-player'
+import { useLocalPlayerStore } from '@/features/player/stores/use-local-player'
+import { useActivePlayerStore } from '@/features/player/stores/use-active-player'
 import type { TYoutubeSearchResult } from '@/features/youtube-search/types'
+import type { TPlaylistSong } from '@/features/playlist-songs/types'
+
+const LOCAL_SONG: TPlaylistSong = {
+  id: 'local-1',
+  name: 'Local Song',
+  path: '/music/local-1.mp3',
+  created: 0,
+  playlist_name: 'Mix',
+  metadata: { duration: 200, artist: 'Artist', album: 'Album' },
+}
 
 function track(id: string): TYoutubeSearchResult {
   return {
@@ -28,6 +40,14 @@ function reset() {
     progress: 0,
     hasEnded: false,
   })
+  useLocalPlayerStore.setState({
+    currentSong: null,
+    queue: [],
+    playerState: 'idle',
+    progress: 0,
+    duration: 0,
+  })
+  useActivePlayerStore.setState({ activePlayer: null, activePlaylist: '' })
 }
 
 beforeEach(() => {
@@ -106,6 +126,39 @@ describe('streaming queue', () => {
     const afterShuffle = useStreamingPlayerStore.getState()
     expect(afterShuffle.isShuffle).toBe(true)
     expect(afterShuffle.isLoop).toBe(false)
+  })
+
+  it('playStream clears the local selection while keeping its queue', () => {
+    useLocalPlayerStore.setState({
+      currentSong: LOCAL_SONG,
+      queue: [LOCAL_SONG],
+      playerState: 'playing',
+      duration: 200,
+    })
+    useActivePlayerStore.setState({ activePlayer: 'local' })
+
+    useActivePlayerStore.getState().playStream(B, QUEUE)
+
+    const local = useLocalPlayerStore.getState()
+    expect(local.currentSong).toBeNull()
+    expect(local.playerState).toBe('idle')
+    expect(local.queue.map((s) => s.id)).toEqual(['local-1'])
+
+    const active = useActivePlayerStore.getState()
+    expect(active.activePlayer).toBe('streaming')
+    expect(useStreamingPlayerStore.getState().currentTrack?.id).toBe('b')
+  })
+
+  it('playSong clears the streaming track while keeping its queue', () => {
+    useStreamingPlayerStore.getState().setCurrentTrack(A, QUEUE)
+    useActivePlayerStore.setState({ activePlayer: 'streaming' })
+
+    useActivePlayerStore.getState().playSong(LOCAL_SONG)
+
+    expect(useStreamingPlayerStore.getState().currentTrack).toBeNull()
+    expect(useStreamingPlayerStore.getState().queue).toHaveLength(3)
+    expect(useLocalPlayerStore.getState().currentSong?.id).toBe('local-1')
+    expect(useActivePlayerStore.getState().activePlayer).toBe('local')
   })
 
   it('removeFromQueue removes only the targeted track', () => {

@@ -111,9 +111,13 @@ export const useActivePlayerStore = create<ActivePlayerStore>((set, get) => {
     },
 
     playStream: (track, queue) => {
-      // 1. Stop local Rodio playback immediately
-      useLocalPlayerStore.getState().setPlayerState('paused')
+      // 1. Stop local playback and clear its selection (mirrors playSong
+      // clearing the streaming track). Without this, the previous local
+      // song stays highlighted/active in library and playlist rows while
+      // streaming plays. The local queue itself is preserved.
+      useLocalPlayerStore.getState().setPlayerState('idle')
       useLocalPlayerStore.getState().setProgress(0)
+      useLocalPlayerStore.setState({ currentSong: null, duration: 0 })
       platformService.invoke('local_audio_stop').catch(() => {})
 
       // 2. Set current track in streaming player store and trigger play.
