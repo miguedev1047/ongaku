@@ -1,4 +1,11 @@
-use std::{fs, path::PathBuf, process::Stdio};
+use std::{
+    collections::HashSet,
+    fs,
+    path::PathBuf,
+    process::Stdio,
+    sync::{LazyLock, Mutex},
+    time::Duration,
+};
 use tokio::process::Command;
 
 use crate::audio::lib::types::AudioPlayerError;
@@ -8,6 +15,36 @@ use crate::helpers::{
 };
 
 const CACHED_EXTENSIONS: [&str; 7] = ["mp3", "m4a", "mp4", "flac", "wav", "ogg", "webm"];
+
+static INFLIGHT_DOWNLOADS: LazyLock<Mutex<HashSet<String>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
+
+struct InflightGuard(String);
+
+impl Drop for InflightGuard {
+    fn drop(&mut self) {
+        if let Ok(mut set) = INFLIGHT_DOWNLOADS.lock() {
+            set.remove(&self.0);
+        }
+    }
+}
+
+/// Serializes downloads of the same video (e.g. prefetch racing a user play)
+/// so two yt-dlp processes never write the same cache file at once. Callers
+/// that wait re-check the cache after acquiring the guard.
+async fn acquire_inflight_guard(clean_id: &str) -> InflightGuard {
+    loop {
+        {
+            let mut set = INFLIGHT_DOWNLOADS
+                .lock()
+                .expect("inflight downloads lock must not be poisoned");
+            if set.insert(clean_id.to_string()) {
+                return InflightGuard(clean_id.to_string());
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
 
 pub fn find_cached_file(video_id: &str) -> Option<PathBuf> {
     let clean_id = extract_canonical_video_id(video_id).ok()?;
@@ -152,6 +189,13 @@ pub async fn download_stream_audio(
     clean_id: &str,
     mut on_spawn: impl FnMut(u32),
 ) -> Result<PathBuf, AudioPlayerError> {
+    let _inflight = acquire_inflight_guard(clean_id).await;
+
+    // The download we waited on (prefetch) may have produced the file.
+    if let Some(cached) = find_cached_file(clean_id) {
+        return Ok(cached);
+    }
+
     let libraries = crate::services::system::ensure_binaries()
         .await
         .map_err(|err| AudioPlayerError::Internal(err.to_string()))?;

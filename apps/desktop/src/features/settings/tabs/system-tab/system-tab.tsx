@@ -3,6 +3,7 @@ import { DiscordRpcStatusCard } from '@/features/settings/tabs/system-tab/compon
 import { DiscordRpcOfflineCard } from '@/features/settings/tabs/system-tab/components/discord-rpc-offline-card'
 import { BinariesStatusCard } from '@/features/settings/tabs/system-tab/components/binaries-status-card'
 import { DirectoriesStatusCard } from '@/features/settings/tabs/system-tab/components/directories-status-card'
+import { StorageUsageCard } from '@/features/settings/tabs/system-tab/components/storage-usage-card'
 import { Show } from '@ongaku/ui'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { systemConfigQueryOpts } from '@/shared/queries/config'
@@ -25,6 +26,7 @@ export function SystemTab() {
 
       <BinariesStatusCard />
       <DirectoriesStatusCard />
+      <StorageUsageCard />
     </div>
   )
 }

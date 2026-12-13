@@ -7,6 +7,7 @@ export interface TDirectoryHealth {
   path: string
   exists: boolean
   writable: boolean
+  sizeBytes?: number
 }
 
 export type TPackageType =

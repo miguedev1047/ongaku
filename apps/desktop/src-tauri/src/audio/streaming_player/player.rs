@@ -30,6 +30,7 @@ pub struct StreamingAudioPlayer {
     current_id: Mutex<Option<PathBuf>>,
     current_video_id: Mutex<Option<String>>,
     active_pid: Mutex<Option<u32>>,
+    prefetch_pid: Mutex<Option<u32>>,
     generation: AtomicU64,
     collector: Arc<AudioVisualizerCollector>,
 }
@@ -53,6 +54,7 @@ impl StreamingAudioPlayer {
             current_id: Mutex::new(None),
             current_video_id: Mutex::new(None),
             active_pid: Mutex::new(None),
+            prefetch_pid: Mutex::new(None),
             generation: AtomicU64::new(0),
             collector,
         }
@@ -75,22 +77,57 @@ impl StreamingAudioPlayer {
     }
 
     pub fn stop_active_download(&self) {
-        if let Ok(mut pid_guard) = self.active_pid.lock() {
-            if let Some(pid) = pid_guard.take() {
-                #[cfg(target_os = "windows")]
-                {
-                    let _ = std::process::Command::new("taskkill")
-                        .args(["/PID", &pid.to_string(), "/T", "/F"])
-                        .output();
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    let _ = std::process::Command::new("kill")
-                        .args(["-9", &pid.to_string()])
-                        .output();
-                }
+        fn kill_pid(pid: u32) {
+            #[cfg(target_os = "windows")]
+            {
+                use std::os::windows::process::CommandExt;
+                let _ = std::process::Command::new("taskkill")
+                    .args(["/PID", &pid.to_string(), "/T", "/F"])
+                    .creation_flags(0x08000000)
+                    .output();
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = std::process::Command::new("kill")
+                    .args(["-9", &pid.to_string()])
+                    .output();
             }
         }
+
+        if let Ok(mut pid_guard) = self.active_pid.lock() {
+            if let Some(pid) = pid_guard.take() {
+                kill_pid(pid);
+            }
+        }
+        if let Ok(mut pid_guard) = self.prefetch_pid.lock() {
+            if let Some(pid) = pid_guard.take() {
+                kill_pid(pid);
+            }
+        }
+    }
+
+    /// Downloads a track into the streaming cache without playing it, so the
+    /// next queue advance is instant. No-op when already cached.
+    pub async fn prefetch_stream(&self, video_id: &str) -> Result<(), AudioPlayerError> {
+        let clean_id = crate::helpers::extract_canonical_video_id(video_id.trim())
+            .map_err(|e| AudioPlayerError::Internal(e.to_string()))?;
+
+        if find_cached_file(&clean_id).is_some() {
+            return Ok(());
+        }
+
+        let result = download_stream_audio(&clean_id, |pid| {
+            if let Ok(mut pid_guard) = self.prefetch_pid.lock() {
+                *pid_guard = Some(pid);
+            }
+        })
+        .await;
+
+        if let Ok(mut pid_guard) = self.prefetch_pid.lock() {
+            *pid_guard = None;
+        }
+
+        result.map(|_| ())
     }
 
     pub async fn play_stream(

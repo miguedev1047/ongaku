@@ -19,6 +19,7 @@ import {
   Music01Icon,
   PauseIcon,
   PlayIcon,
+  Radio01Icon,
   YoutubeIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -61,6 +62,7 @@ function SearchSongActionsControlled({
     isLoading,
     togglePlayback,
     handleOpenYoutube,
+    handleStartRadio,
     handleSelectPlaylist,
   } = actions
 
@@ -106,6 +108,14 @@ function SearchSongActionsControlled({
                 <HugeiconsIcon icon={PauseIcon} />
                 <span>{t('player.pause')}</span>
               </Show>
+            </DropdownMenuItem>
+
+            <DropdownMenuItem
+              onClick={handleStartRadio}
+              className='cursor-pointer'
+            >
+              <HugeiconsIcon icon={Radio01Icon} />
+              <span>{t('youtube_search.actions.start_radio')}</span>
             </DropdownMenuItem>
 
             <CopySongMenuItem title={item.title} />
@@ -163,6 +173,7 @@ function SearchSongActionsStandalone({
     isLoading,
     togglePlayback,
     handleOpenYoutube,
+    handleStartRadio,
     handleSelectPlaylist,
   } = actions
 
@@ -208,6 +219,14 @@ function SearchSongActionsStandalone({
                 <HugeiconsIcon icon={PauseIcon} />
                 <span>{t('player.pause')}</span>
               </Show>
+            </DropdownMenuItem>
+
+            <DropdownMenuItem
+              onClick={handleStartRadio}
+              className='cursor-pointer'
+            >
+              <HugeiconsIcon icon={Radio01Icon} />
+              <span>{t('youtube_search.actions.start_radio')}</span>
             </DropdownMenuItem>
 
             <CopySongMenuItem title={item.title} />

@@ -83,6 +83,20 @@ pub async fn streaming_audio_play(
 }
 
 #[tauri::command]
+pub async fn streaming_audio_prefetch(
+    streaming_player: State<'_, Arc<StreamingAudioPlayer>>,
+    video_id: String,
+) -> Result<(), String> {
+    let player = streaming_player.inner().clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(err) = player.prefetch_stream(&video_id).await {
+            eprintln!("[ONGAKU STREAMING] prefetch failed video={video_id}: {err}");
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn streaming_audio_seek(
     streaming_player: State<'_, Arc<StreamingAudioPlayer>>,
     position_secs: f64,

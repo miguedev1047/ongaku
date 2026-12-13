@@ -275,6 +275,12 @@
       },
       "system": {
         "title": "System",
+        "storage": {
+          "title": "Storage Usage",
+          "description": "Disk space used by your library and cache",
+          "library": "Music Library",
+          "cache": "Cache (Streaming & Downloads)"
+        },
         "server_health": {
           "title": "Local Streaming Server",
           "description": "Embedded media streaming server status and runtime port",
@@ -544,6 +550,7 @@
     "loading": "Searching tracks...",
     "results_count": "Found {{count}} result",
     "results_count_plural": "Found {{count}} results",
+    "radio_started": "Radio started · {{count}} tracks",
     "active_track": {
       "no_active_track": "No active track",
       "no_active_track_desc": "Select any song from search to view details and stream.",
@@ -562,6 +569,7 @@
     },
     "actions": {
       "open_youtube": "Open on YouTube",
+      "start_radio": "Start radio",
       "download_on": "Download on"
     }
   },

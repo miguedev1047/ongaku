@@ -94,6 +94,7 @@ pub fn run() {
             local_audio_set_volume,
             local_audio_get_status,
             streaming_audio_play,
+            streaming_audio_prefetch,
             streaming_audio_pause,
             streaming_audio_resume,
             streaming_audio_stop,

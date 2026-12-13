@@ -21,6 +21,7 @@ fn test_system_health_info_serialization() {
                 path: "/dummy/playlists".to_string(),
                 exists: true,
                 writable: true,
+                size_bytes: 0,
             },
             DirectoryHealth {
                 id: "database".to_string(),
@@ -28,6 +29,7 @@ fn test_system_health_info_serialization() {
                 path: "/dummy/db".to_string(),
                 exists: true,
                 writable: true,
+                size_bytes: 0,
             },
         ],
         package_type: "appimage".to_string(),

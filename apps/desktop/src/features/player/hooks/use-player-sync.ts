@@ -65,6 +65,17 @@ export function usePlayerSync() {
           lastStreamingTrackChangeTime = Date.now()
           streamingThrottler.cancel()
           state.setProgress(0)
+
+          // Warm the cache with the next queued track so advancing is
+          // instant. Shuffle has no predictable next, so it is skipped.
+          if (!state.isShuffle && state.queue.length > 1 && state.currentTrack) {
+            const next = getAdjacentSong(state.queue, state.currentTrack, 1)
+            if (next && next.id !== state.currentTrack.id) {
+              platformService
+                .invoke('streaming_audio_prefetch', { videoId: next.id })
+                .catch(() => {})
+            }
+          }
         }
       },
     )

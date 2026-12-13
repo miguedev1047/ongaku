@@ -45,6 +45,13 @@ pub fn canonicalize_path(path: &Path) -> std::io::Result<PathBuf> {
     path.canonicalize().map(|p| normalize_path(&p))
 }
 
+fn is_in_temp_dir(path: &Path) -> bool {
+    let temp = std::env::temp_dir();
+    let temp = temp.canonicalize().unwrap_or(temp);
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    path.starts_with(&temp)
+}
+
 fn get_override_lock() -> &'static RwLock<Option<PathBuf>> {
     APP_DIR_OVERRIDE.get_or_init(|| {
         if let Some(config_base) = dirs::config_dir() {
@@ -53,8 +60,14 @@ fn get_override_lock() -> &'static RwLock<Option<PathBuf>> {
                 let trimmed = saved_path.trim();
                 if !trimmed.is_empty() {
                     let p = normalize_path(Path::new(trimmed));
-                    if p.exists() {
+                    if p.exists() && !is_in_temp_dir(&p) {
                         return RwLock::new(Some(p));
+                    }
+                    if is_in_temp_dir(&p) {
+                        // Stale pointer leaked by a test run (tests point the
+                        // app dir at temp directories): never let the real
+                        // app adopt it.
+                        let _ = fs::remove_file(&pointer_file);
                     }
                 }
             }
@@ -78,11 +91,15 @@ pub fn get_app_dir() -> PathBuf {
 
 pub fn set_app_dir(new_path: PathBuf) -> Result<(), std::io::Error> {
     let normalized = normalize_path(&new_path);
-    if let Some(config_base) = dirs::config_dir() {
-        let dir = config_base.join("ongaku");
-        let _ = fs::create_dir_all(&dir);
-        let pointer_file = dir.join("location.txt");
-        fs::write(&pointer_file, normalized.to_string_lossy().as_bytes())?;
+    // Never persist temp-directory overrides (test isolation): the in-memory
+    // override still applies for the current process.
+    if !is_in_temp_dir(&normalized) {
+        if let Some(config_base) = dirs::config_dir() {
+            let dir = config_base.join("ongaku");
+            let _ = fs::create_dir_all(&dir);
+            let pointer_file = dir.join("location.txt");
+            fs::write(&pointer_file, normalized.to_string_lossy().as_bytes())?;
+        }
     }
     if let Ok(mut guard) = get_override_lock().write() {
         *guard = Some(normalized);
@@ -131,35 +148,66 @@ pub fn get_streaming_cache_dir() -> PathBuf {
     dir
 }
 
-pub fn clean_streaming_cache_dir() -> std::io::Result<usize> {
+pub const STREAMING_CACHE_MAX_BYTES: u64 = 512 * 1024 * 1024;
+pub const STREAMING_CACHE_MAX_FILES: usize = 200;
+
+/// Keeps the most recent cached audio files within the given caps and always
+/// drops incomplete downloads (`.part`). Returns how many files were removed.
+pub fn prune_streaming_cache_dir(max_bytes: u64, max_files: usize) -> std::io::Result<usize> {
     let streaming_dir = get_streaming_cache_dir();
-    let mut removed = 0;
-    if streaming_dir.exists() {
-        if let Ok(entries) = fs::read_dir(&streaming_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_file() || path.is_symlink() {
-                    if fs::remove_file(&path).is_ok() {
-                        removed += 1;
-                    }
-                } else if path.is_dir() && fs::remove_dir_all(&path).is_ok() {
-                    removed += 1;
-                }
-            }
+    if !streaming_dir.exists() {
+        return Ok(0);
+    }
+
+    let mut removed = 0usize;
+    let mut files: Vec<(std::time::SystemTime, PathBuf, u64)> = Vec::new();
+
+    for entry in fs::read_dir(&streaming_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let metadata = fs::symlink_metadata(&path)?;
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            continue;
+        }
+        if path.extension().is_some_and(|ext| ext == "part") {
+            fs::remove_file(&path)?;
+            removed += 1;
+            continue;
+        }
+        let modified = metadata.modified().unwrap_or(std::time::UNIX_EPOCH);
+        files.push((modified, path, metadata.len()));
+    }
+
+    files.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+
+    let mut kept_bytes = 0u64;
+    let mut kept_files = 0usize;
+    for (_, path, len) in files {
+        if kept_files >= max_files || kept_bytes + len > max_bytes {
+            fs::remove_file(&path)?;
+            removed += 1;
+        } else {
+            kept_files += 1;
+            kept_bytes += len;
         }
     }
+
     Ok(removed)
 }
 
-pub fn spawn_streaming_cache_cleaner() -> std::thread::JoinHandle<()> {
+pub fn spawn_streaming_cache_pruner() -> std::thread::JoinHandle<()> {
     std::thread::Builder::new()
-        .name("ongaku-streaming-cleaner".to_string())
+        .name("ongaku-streaming-pruner".to_string())
         .spawn(|| {
-            let _ = clean_streaming_cache_dir();
+            let _ =
+                prune_streaming_cache_dir(STREAMING_CACHE_MAX_BYTES, STREAMING_CACHE_MAX_FILES);
         })
         .unwrap_or_else(|_| {
             std::thread::spawn(|| {
-                let _ = clean_streaming_cache_dir();
+                let _ = prune_streaming_cache_dir(
+                    STREAMING_CACHE_MAX_BYTES,
+                    STREAMING_CACHE_MAX_FILES,
+                );
             })
         })
 }

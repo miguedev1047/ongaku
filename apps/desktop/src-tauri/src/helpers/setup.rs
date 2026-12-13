@@ -2,7 +2,7 @@ use tauri::{plugin::TauriPlugin, Manager, Wry};
 
 use crate::{
     db::init_and_sync_db,
-    helpers::{ensure_dirs, get_db_path, spawn_streaming_cache_cleaner},
+    helpers::{ensure_dirs, get_db_path, spawn_streaming_cache_pruner},
     server::init_server,
 };
 
@@ -24,9 +24,9 @@ pub fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
     // 1. Ensure required app directories exist
     ensure_dirs().map_err(|err| format!("Initialization error (directories): {err}"))?;
 
-    // 2. Clean orphan streaming cache in a dedicated background thread
-    //    so disk I/O and file scans run in parallel without blocking Tauri setup or webview
-    spawn_streaming_cache_cleaner();
+    // 2. Prune the streaming cache to its size caps in a dedicated background
+    //    thread so disk I/O runs in parallel without blocking Tauri setup
+    spawn_streaming_cache_pruner();
 
     // 3. Initialize database connection pool & initial sync
     let db_path = get_db_path();

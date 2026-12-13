@@ -29,6 +29,30 @@ pub fn detect_package_type() -> String {
     }
 }
 
+/// Total size of regular files under `path` (symlinks are not followed).
+pub fn dir_size_bytes(path: &Path) -> u64 {
+    let mut total = 0u64;
+    let mut stack = vec![path.to_path_buf()];
+
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(metadata) = std::fs::symlink_metadata(entry.path()) else {
+                continue;
+            };
+            if metadata.file_type().is_dir() {
+                stack.push(entry.path());
+            } else if metadata.is_file() {
+                total += metadata.len();
+            }
+        }
+    }
+
+    total
+}
+
 pub fn check_dir_writable(path: &Path) -> bool {
     if !path.exists() {
         return false;
@@ -54,6 +78,15 @@ pub fn get_system_health(server_port: u16) -> Result<SystemHealthInfo, ServiceEr
             path: app_paths.library_dir.to_string_lossy().to_string(),
             exists: app_paths.library_dir.exists(),
             writable: check_dir_writable(&app_paths.library_dir),
+            size_bytes: dir_size_bytes(&app_paths.library_dir),
+        },
+        DirectoryHealth {
+            id: "cache".to_string(),
+            name: "Cache".to_string(),
+            path: app_paths.cache_dir.to_string_lossy().to_string(),
+            exists: app_paths.cache_dir.exists(),
+            writable: check_dir_writable(&app_paths.cache_dir),
+            size_bytes: dir_size_bytes(&app_paths.cache_dir),
         },
         DirectoryHealth {
             id: "database".to_string(),
@@ -61,6 +94,7 @@ pub fn get_system_health(server_port: u16) -> Result<SystemHealthInfo, ServiceEr
             path: app_paths.db_dir.to_string_lossy().to_string(),
             exists: app_paths.db_dir.exists(),
             writable: check_dir_writable(&app_paths.db_dir),
+            size_bytes: dir_size_bytes(&app_paths.db_dir),
         },
         DirectoryHealth {
             id: "binaries".to_string(),
@@ -68,6 +102,7 @@ pub fn get_system_health(server_port: u16) -> Result<SystemHealthInfo, ServiceEr
             path: app_paths.bin_dir.to_string_lossy().to_string(),
             exists: app_paths.bin_dir.exists(),
             writable: check_dir_writable(&app_paths.bin_dir),
+            size_bytes: dir_size_bytes(&app_paths.bin_dir),
         },
         DirectoryHealth {
             id: "staging".to_string(),
@@ -77,6 +112,7 @@ pub fn get_system_health(server_port: u16) -> Result<SystemHealthInfo, ServiceEr
                 .to_string(),
             exists: crate::helpers::get_staging_dir().exists(),
             writable: check_dir_writable(&crate::helpers::get_staging_dir()),
+            size_bytes: dir_size_bytes(&crate::helpers::get_staging_dir()),
         },
     ];
 

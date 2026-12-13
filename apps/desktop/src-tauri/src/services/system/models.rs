@@ -8,6 +8,7 @@ pub struct DirectoryHealth {
     pub path: String,
     pub exists: bool,
     pub writable: bool,
+    pub size_bytes: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

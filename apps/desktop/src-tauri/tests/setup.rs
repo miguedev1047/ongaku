@@ -9,6 +9,28 @@ use tauri_app_lib::helpers::{
 
 static TEST_LOCK: Mutex<()> = Mutex::new(());
 
+/// RAII cleanup for the temp app dir + location pointer, so a failing
+/// assertion (panic) cannot leak either into the real user configuration.
+struct TestAppDirGuard {
+    temp_root: std::path::PathBuf,
+}
+
+impl TestAppDirGuard {
+    fn new(temp_root: std::path::PathBuf) -> Self {
+        set_app_dir(temp_root.join("ongaku")).expect("Failed to set test app dir");
+        Self { temp_root }
+    }
+}
+
+impl Drop for TestAppDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.temp_root);
+        if let Some(config_base) = dirs::config_dir() {
+            let _ = fs::remove_file(config_base.join("ongaku").join("location.txt"));
+        }
+    }
+}
+
 #[test]
 fn test_ensure_dirs_creates_all_required_directories() {
     let _lock = TEST_LOCK.lock().unwrap();
@@ -17,7 +39,7 @@ fn test_ensure_dirs_creates_all_required_directories() {
     let app_dir = temp_root.join("ongaku");
 
     // Override app directory to point to our isolated test directory
-    set_app_dir(app_dir.clone()).expect("Failed to set test app dir");
+    let _guard = TestAppDirGuard::new(temp_root.clone());
 
     // Execute ensure_dirs
     let res = ensure_dirs();
@@ -51,11 +73,6 @@ fn test_ensure_dirs_creates_all_required_directories() {
     assert_eq!(paths.app_dir, app_dir);
     assert_eq!(paths.library_dir, app_dir.join("library"));
 
-    // Cleanup test temp dir
-    let _ = fs::remove_dir_all(&temp_root);
-    if let Some(config_base) = dirs::config_dir() {
-        let _ = fs::remove_file(config_base.join("ongaku").join("location.txt"));
-    }
 }
 
 #[test]
@@ -65,7 +82,7 @@ fn test_db_init_and_sync_in_setup() {
     let temp_root = std::env::temp_dir().join(format!("ongaku_test_db_{}", uuid_simple()));
     let app_dir = temp_root.join("ongaku");
 
-    set_app_dir(app_dir.clone()).expect("Failed to set test app dir");
+    let _guard = TestAppDirGuard::new(temp_root.clone());
     ensure_dirs().expect("ensure_dirs must succeed");
 
     let db_path = get_db_path();
@@ -98,11 +115,6 @@ fn test_db_init_and_sync_in_setup() {
         config.err()
     );
 
-    // Cleanup test temp dir
-    let _ = fs::remove_dir_all(&temp_root);
-    if let Some(config_base) = dirs::config_dir() {
-        let _ = fs::remove_file(config_base.join("ongaku").join("location.txt"));
-    }
 }
 
 #[test]
@@ -112,7 +124,7 @@ fn test_staging_directory_cleans_leftovers() {
     let temp_root = std::env::temp_dir().join(format!("ongaku_test_staging_{}", uuid_simple()));
     let app_dir = temp_root.join("ongaku");
 
-    set_app_dir(app_dir.clone()).expect("Failed to set test app dir");
+    let _guard = TestAppDirGuard::new(temp_root.clone());
     ensure_dirs().expect("Initial ensure_dirs must succeed");
 
     let staging_file = get_staging_dir().join("leftover_temp_download.mp3");
@@ -127,21 +139,16 @@ fn test_staging_directory_cleans_leftovers() {
     );
     assert!(get_staging_dir().exists(), "Staging dir should still exist");
 
-    // Cleanup test temp dir
-    let _ = fs::remove_dir_all(&temp_root);
-    if let Some(config_base) = dirs::config_dir() {
-        let _ = fs::remove_file(config_base.join("ongaku").join("location.txt"));
-    }
 }
 
 #[test]
-fn test_streaming_cache_cleans_orphans_in_background() {
+fn test_streaming_cache_pruner_removes_partials_and_keeps_recent_audio() {
     let _lock = TEST_LOCK.lock().unwrap();
 
     let temp_root = std::env::temp_dir().join(format!("ongaku_test_streaming_{}", uuid_simple()));
     let app_dir = temp_root.join("ongaku");
 
-    set_app_dir(app_dir.clone()).expect("Failed to set test app dir");
+    let _guard = TestAppDirGuard::new(temp_root.clone());
     ensure_dirs().expect("Initial ensure_dirs must succeed");
 
     let streaming_dir = tauri_app_lib::helpers::get_streaming_cache_dir();
@@ -152,41 +159,37 @@ fn test_streaming_cache_cleans_orphans_in_background() {
     assert!(orphan_file.exists());
     assert!(orphan_temp.exists());
 
-    // Spawning background cleaner thread must clean orphan files without blocking
-    let handle = tauri_app_lib::helpers::spawn_streaming_cache_cleaner();
+    // Background pruner drops incomplete downloads but keeps recent audio
+    // files (the cache is persistent now, capped by size/count instead)
+    let handle = tauri_app_lib::helpers::spawn_streaming_cache_pruner();
     handle
         .join()
-        .expect("Background cleaner thread should join successfully");
+        .expect("Background pruner thread should join successfully");
 
     assert!(
-        !orphan_file.exists(),
-        "Streaming cache orphan file should be cleaned up by background thread"
+        orphan_file.exists(),
+        "Recent cached audio should survive pruning"
     );
     assert!(
         !orphan_temp.exists(),
-        "Streaming cache orphan part file should be cleaned up by background thread"
+        "Partial downloads should be removed by the pruner"
     );
     assert!(
         streaming_dir.exists(),
         "Streaming cache directory should still exist after cleanup"
     );
 
-    // Cleanup test temp dir
-    let _ = fs::remove_dir_all(&temp_root);
-    if let Some(config_base) = dirs::config_dir() {
-        let _ = fs::remove_file(config_base.join("ongaku").join("location.txt"));
-    }
 }
 
 #[test]
-fn test_clean_streaming_cache_dir_directly() {
+fn test_prune_streaming_cache_dir_directly() {
     let _lock = TEST_LOCK.lock().unwrap();
 
     let temp_root =
         std::env::temp_dir().join(format!("ongaku_test_clean_stream_{}", uuid_simple()));
     let app_dir = temp_root.join("ongaku");
 
-    set_app_dir(app_dir.clone()).expect("Failed to set test app dir");
+    let _guard = TestAppDirGuard::new(temp_root.clone());
     ensure_dirs().expect("Initial ensure_dirs must succeed");
 
     let streaming_dir = tauri_app_lib::helpers::get_streaming_cache_dir();
@@ -197,24 +200,20 @@ fn test_clean_streaming_cache_dir_directly() {
     fs::write(&orphan1, b"stream-1").expect("Should write file 1");
     fs::write(&orphan2, b"stream-2").expect("Should write file 2");
 
-    let removed = tauri_app_lib::helpers::clean_streaming_cache_dir()
-        .expect("clean_streaming_cache_dir must succeed");
-    assert_eq!(removed, 3, "Must report 3 items removed");
-    assert!(!orphan1.exists());
+    // Keep only the newest file: vid_1 wins the mtime tie-break (path order)
+    let removed = tauri_app_lib::helpers::prune_streaming_cache_dir(1024 * 1024, 1)
+        .expect("prune_streaming_cache_dir must succeed");
+    assert_eq!(removed, 1, "Must report 1 item removed");
+    assert!(orphan1.exists());
     assert!(!orphan2.exists());
-    assert!(!orphan_subdir.exists());
+    assert!(orphan_subdir.exists(), "Pruning must not touch subdirectories");
     assert!(streaming_dir.exists());
 
-    // Second call on empty directory should return 0
-    let removed_again = tauri_app_lib::helpers::clean_streaming_cache_dir()
-        .expect("clean_streaming_cache_dir on empty dir must succeed");
+    // Second call within caps should return 0
+    let removed_again = tauri_app_lib::helpers::prune_streaming_cache_dir(1024 * 1024, 1)
+        .expect("prune_streaming_cache_dir on pruned dir must succeed");
     assert_eq!(removed_again, 0, "No items should be removed on second run");
 
-    // Cleanup test temp dir
-    let _ = fs::remove_dir_all(&temp_root);
-    if let Some(config_base) = dirs::config_dir() {
-        let _ = fs::remove_file(config_base.join("ongaku").join("location.txt"));
-    }
 }
 
 fn uuid_simple() -> u128 {

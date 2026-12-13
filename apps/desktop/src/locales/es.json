@@ -275,6 +275,12 @@
       },
       "system": {
         "title": "Sistema",
+        "storage": {
+          "title": "Uso de Almacenamiento",
+          "description": "Espacio en disco usado por tu biblioteca y caché",
+          "library": "Biblioteca de Música",
+          "cache": "Caché (Streaming y Descargas)"
+        },
         "server_health": {
           "title": "Servidor de Streaming Local",
           "description": "Estado del servidor integrado y puerto de ejecución",
@@ -544,6 +550,7 @@
     "loading": "Buscando canciones...",
     "results_count": "{{count}} resultado encontrado",
     "results_count_plural": "{{count}} resultados encontrados",
+    "radio_started": "Radio iniciada · {{count}} canciones",
     "active_track": {
       "no_active_track": "Sin canción activa",
       "no_active_track_desc": "Selecciona cualquier canción de la búsqueda para ver detalles y escuchar.",
@@ -562,6 +569,7 @@
     },
     "actions": {
       "open_youtube": "Abrir en YouTube",
+      "start_radio": "Iniciar radio",
       "download_on": "Descargar en"
     }
   },

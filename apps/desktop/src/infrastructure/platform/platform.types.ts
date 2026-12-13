@@ -237,6 +237,10 @@ export interface CommandMap {
     args: { videoId: string; volume?: number; startPosSecs?: number }
     return: void
   }
+  streaming_audio_prefetch: {
+    args: { videoId: string }
+    return: void
+  }
   streaming_audio_pause: {
     args?: undefined
     return: void
