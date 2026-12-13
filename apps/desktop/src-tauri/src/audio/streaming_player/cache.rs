@@ -7,13 +7,16 @@ use crate::helpers::{
     verify_regular_file_inside,
 };
 
+const CACHED_EXTENSIONS: [&str; 7] = ["mp3", "m4a", "mp4", "flac", "wav", "ogg", "webm"];
+
 pub fn find_cached_file(video_id: &str) -> Option<PathBuf> {
     let clean_id = extract_canonical_video_id(video_id).ok()?;
     let cache_dir = get_streaming_cache_dir();
-    let direct_mp3 = cache_dir.join(format!("{clean_id}.mp3"));
-    if let Ok(verified) = verify_regular_file_inside(&cache_dir, &direct_mp3) {
-        if let Ok(meta) = verified.metadata() {
-            if meta.len() > 1024 {
+
+    for ext in CACHED_EXTENSIONS {
+        let candidate = cache_dir.join(format!("{clean_id}.{ext}"));
+        if let Ok(verified) = verify_regular_file_inside(&cache_dir, &candidate) {
+            if verified.metadata().is_ok_and(|meta| meta.len() > 1024) {
                 return Some(verified);
             }
         }
@@ -25,12 +28,10 @@ pub fn find_cached_file(video_id: &str) -> Option<PathBuf> {
             if let Some(stem) = path.file_stem() {
                 if stem == clean_id.as_str() {
                     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-                    if ["mp3", "m4a", "flac", "wav", "ogg"].contains(&ext) {
+                    if CACHED_EXTENSIONS.contains(&ext) {
                         if let Ok(verified) = verify_regular_file_inside(&cache_dir, &path) {
-                            if let Ok(meta) = verified.metadata() {
-                                if meta.len() > 1024 {
-                                    return Some(verified);
-                                }
+                            if verified.metadata().is_ok_and(|meta| meta.len() > 1024) {
+                                return Some(verified);
                             }
                         }
                     }
@@ -41,51 +42,67 @@ pub fn find_cached_file(video_id: &str) -> Option<PathBuf> {
     None
 }
 
-pub async fn download_stream_audio(
+async fn run_stream_download<F: FnMut(u32)>(
+    ytdlp_path: &std::path::Path,
+    bin_dir: &std::path::Path,
+    cache_dir: &std::path::Path,
     clean_id: &str,
-    on_spawn: impl FnOnce(u32),
+    video_url: &str,
+    convert_to_mp3: bool,
+    on_spawn: &mut F,
 ) -> Result<PathBuf, AudioPlayerError> {
-    let libraries = crate::services::system::ensure_binaries()
-        .await
-        .map_err(|err| AudioPlayerError::Internal(err.to_string()))?;
-    let ytdlp_path = libraries.youtube;
-
-    let bin_dir = get_bin_dir();
-    let cache_dir =
-        prepare_secure_dir(&get_streaming_cache_dir()).map_err(AudioPlayerError::Internal)?;
-    let video_url = format!("https://www.youtube.com/watch?v={clean_id}");
     let output_template = cache_dir.join(format!("{clean_id}.%(ext)s"));
 
-    let mut cmd = Command::new(&ytdlp_path);
-    cmd.args([
-        "--ignore-config",
-        "--use-extractors",
-        crate::constants::ALLOWED_YTDLP_EXTRACTORS,
-        "--ffmpeg-location",
-        bin_dir.to_string_lossy().as_ref(),
-        "--encoding",
-        "utf-8",
+    let mut args: Vec<String> = vec![
+        "--ignore-config".to_string(),
+        "--use-extractors".to_string(),
+        crate::constants::ALLOWED_YTDLP_EXTRACTORS.to_string(),
+        "--ffmpeg-location".to_string(),
+        bin_dir.to_string_lossy().to_string(),
+        "--encoding".to_string(),
+        "utf-8".to_string(),
         // tv_embedded was the most reliable client in live tests (the
         // android/ios/mweb clients no longer return downloadable formats,
         // and android_vr URLs are rejected with HTTP 403).
-        "--extractor-args",
-        "youtube:player_client=tv_embedded",
-        "-x",
-        "--audio-format",
-        "mp3",
-        "--no-playlist",
-        "--no-warnings",
-        "--max-filesize",
-        "1G",
-        "--socket-timeout",
-        "30",
-        "--retries",
-        "3",
-        "-o",
-        output_template.to_string_lossy().as_ref(),
-        "--",
-        &video_url,
-    ]);
+        "--extractor-args".to_string(),
+        "youtube:player_client=tv_embedded".to_string(),
+    ];
+
+    if convert_to_mp3 {
+        args.extend(
+            ["-x", "--audio-format", "mp3"]
+                .iter()
+                .map(|arg| arg.to_string()),
+        );
+    } else {
+        // Skip the ffmpeg conversion entirely: play the original m4a/mp4
+        // audio. Webm/opus is excluded because rodio cannot decode it in
+        // the current feature set (verified by probe).
+        args.push("-f".to_string());
+        args.push("bestaudio[ext=m4a]/bestaudio[ext=mp4]".to_string());
+    }
+
+    args.extend(
+        [
+            "--no-playlist",
+            "--no-warnings",
+            "--max-filesize",
+            "1G",
+            "--socket-timeout",
+            "30",
+            "--retries",
+            "3",
+            "-o",
+            &output_template.to_string_lossy(),
+            "--",
+            video_url,
+        ]
+        .iter()
+        .map(|arg| arg.to_string()),
+    );
+
+    let mut cmd = Command::new(ytdlp_path);
+    cmd.args(&args);
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::piped());
 
@@ -118,7 +135,7 @@ pub async fn download_stream_audio(
             .collect();
         let detail = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
         eprintln!(
-            "[ONGAKU STREAMING] yt-dlp failed video={clean_id} status={}\n{detail}",
+            "[ONGAKU STREAMING] yt-dlp failed video={clean_id} convert={convert_to_mp3} status={}\n{detail}",
             output.status
         );
         return Err(AudioPlayerError::Internal(format!(
@@ -129,4 +146,48 @@ pub async fn download_stream_audio(
     find_cached_file(clean_id).ok_or_else(|| {
         AudioPlayerError::NotFound("Downloaded streaming audio file could not be found".to_string())
     })
+}
+
+pub async fn download_stream_audio(
+    clean_id: &str,
+    mut on_spawn: impl FnMut(u32),
+) -> Result<PathBuf, AudioPlayerError> {
+    let libraries = crate::services::system::ensure_binaries()
+        .await
+        .map_err(|err| AudioPlayerError::Internal(err.to_string()))?;
+    let ytdlp_path = libraries.youtube;
+
+    let bin_dir = get_bin_dir();
+    let cache_dir =
+        prepare_secure_dir(&get_streaming_cache_dir()).map_err(AudioPlayerError::Internal)?;
+    let video_url = format!("https://www.youtube.com/watch?v={clean_id}");
+
+    match run_stream_download(
+        &ytdlp_path,
+        &bin_dir,
+        &cache_dir,
+        clean_id,
+        &video_url,
+        false,
+        &mut on_spawn,
+    )
+    .await
+    {
+        Ok(path) => Ok(path),
+        Err(direct_err) => {
+            eprintln!(
+                "[ONGAKU STREAMING] direct audio failed video={clean_id}: {direct_err}; retrying with mp3 conversion"
+            );
+            run_stream_download(
+                &ytdlp_path,
+                &bin_dir,
+                &cache_dir,
+                clean_id,
+                &video_url,
+                true,
+                &mut on_spawn,
+            )
+            .await
+        }
+    }
 }

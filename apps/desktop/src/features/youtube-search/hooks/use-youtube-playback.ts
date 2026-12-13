@@ -1,7 +1,10 @@
 import { useStreamingPlayerStore, useActivePlayerStore } from "@/features/player/stores"
 import type { TYoutubeSearchResult } from "@/features/youtube-search/types"
 
-export function useYoutubePlayback(item: TYoutubeSearchResult) {
+export function useYoutubePlayback(
+  item: TYoutubeSearchResult,
+  queue?: readonly TYoutubeSearchResult[],
+) {
   const isCurrentTrack = useStreamingPlayerStore(
     (state) => state.currentTrack?.id === item.id,
   )
@@ -22,7 +25,7 @@ export function useYoutubePlayback(item: TYoutubeSearchResult) {
     if (isCurrentTrack) {
       togglePlay()
     } else {
-      playStream(item)
+      playStream(item, queue)
     }
   }
 

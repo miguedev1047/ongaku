@@ -7,11 +7,12 @@ import { useTranslation } from "react-i18next"
 
 interface UseSearchSongActionsProps {
   item: TYoutubeSearchResult
+  queue?: readonly TYoutubeSearchResult[]
 }
 
-export function useSearchSongActions({ item }: UseSearchSongActionsProps) {
+export function useSearchSongActions({ item, queue }: UseSearchSongActionsProps) {
   const { t } = useTranslation()
-  const { isCurrentTrack, isPlaying, isLoading, togglePlayback } = useYoutubePlayback(item)
+  const { isCurrentTrack, isPlaying, isLoading, togglePlayback } = useYoutubePlayback(item, queue)
   const { downloadSong } = useDownloadToPlaylist()
 
   const handleOpenYoutube = async () => {

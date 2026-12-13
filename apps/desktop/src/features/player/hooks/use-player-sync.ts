@@ -172,12 +172,35 @@ export function usePlayerSync() {
       })
       .catch(() => {})
 
-    // 4. Streaming Player Track Completion
+    // 4. Streaming Player Track Completion & Queue Progression
     platformService
       .on('streaming-player://ended', () => {
         lastStreamingTrackChangeTime = Date.now()
         streamingThrottler.cancel()
         const state = useStreamingPlayerStore.getState()
+        const { isLoop, currentTrack, queue, isShuffle } = state
+
+        // Handle loop (repeat current track)
+        if (isLoop && currentTrack) {
+          state.setProgress(0)
+          useStreamingPlayerStore.setState({ hasEnded: false })
+          state.setPlayerState('paused')
+          state.play()
+          return
+        }
+
+        // Handle queue progression (mirrors the local player)
+        if (queue.length > 1 && currentTrack) {
+          const nextTrack = isShuffle
+            ? getRandomSong(queue, currentTrack)
+            : getAdjacentSong(queue, currentTrack, 1)
+
+          if (nextTrack && nextTrack.id !== currentTrack.id) {
+            useActivePlayerStore.getState().playStream(nextTrack, queue)
+            return
+          }
+        }
+
         state.setPlayerState('paused')
         state.setProgress(0)
         useStreamingPlayerStore.setState({ hasEnded: true })

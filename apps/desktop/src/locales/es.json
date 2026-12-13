@@ -671,6 +671,7 @@
   },
   "player": {
     "queue_title": "Cola de Reproducción",
+    "queue_count": "{{count}} canciones",
     "now_playing": "Reproduciendo Ahora",
     "empty_queue": "La cola está vacía",
     "empty_queue_desc": "Reproduce una canción de tu biblioteca o playlists para comenzar a llenar la cola.",

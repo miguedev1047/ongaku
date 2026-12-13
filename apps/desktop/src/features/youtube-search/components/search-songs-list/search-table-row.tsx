@@ -13,13 +13,15 @@ import { TableSongItem } from '@/components/table-songs-list'
 
 interface SearchSongTableRowProps {
   row: Row<SearchTableFeatures, TYoutubeSearchResult>
+  queue?: readonly TYoutubeSearchResult[]
 }
 
 export const SearchSongTableRow = memo(function SearchSongTableRow({
   row,
+  queue,
 }: SearchSongTableRowProps) {
   const item = row.original
-  const actions = useSearchSongActions({ item })
+  const actions = useSearchSongActions({ item, queue })
 
   const handleRowClick = (e: React.MouseEvent) => {
     if (isItemAction(e)) return

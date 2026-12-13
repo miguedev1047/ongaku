@@ -46,7 +46,7 @@ export function SearchSongsList({ data }: SearchSongsListProps) {
       </TableSongsHeader>
 
       <TableSongsBody<TYoutubeSearchResult>>
-        {(row) => <SearchSongTableRow row={row as any} />}
+        {(row) => <SearchSongTableRow row={row as any} queue={data} />}
       </TableSongsBody>
     </TableSongsList>
   )

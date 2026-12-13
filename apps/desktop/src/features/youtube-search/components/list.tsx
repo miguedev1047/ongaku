@@ -77,7 +77,7 @@ export function SearchYoutubeList({ query }: SearchYoutubeListProps = {}) {
         >
           {results.map((item) => (
             <li key={item.id} className='min-w-0'>
-              <SearchYoutubeItem item={item} />
+              <SearchYoutubeItem item={item} queue={results} />
             </li>
           ))}
         </YoutubeResultsGrid>

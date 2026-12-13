@@ -142,8 +142,8 @@ export function useMediaSession() {
       setHandler("play", () => streamPlay())
       setHandler("pause", () => streamPause())
       setHandler("stop", () => streamPause())
-      setHandler("nexttrack", null)
-      setHandler("previoustrack", null)
+      setHandler("nexttrack", () => nextTrack())
+      setHandler("previoustrack", () => prevTrack())
       setHandler("seekto", (details) => {
         if (details.seekTime !== undefined && details.seekTime !== null) {
           streamSeekTo(details.seekTime)

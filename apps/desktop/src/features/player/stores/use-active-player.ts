@@ -26,7 +26,10 @@ interface ActivePlayerStore {
     queueOrContext?: readonly TPlaylistSong[] | PlaybackContext,
     context?: PlaybackContext,
   ) => void
-  playStream: (track: TYoutubeSearchResult) => void
+  playStream: (
+    track: TYoutubeSearchResult,
+    queue?: readonly TYoutubeSearchResult[],
+  ) => void
 
   // Universal Player Controls
   togglePlay: () => void
@@ -107,15 +110,17 @@ export const useActivePlayerStore = create<ActivePlayerStore>((set, get) => {
         })
     },
 
-    playStream: (track) => {
+    playStream: (track, queue) => {
       // 1. Stop local Rodio playback immediately
       useLocalPlayerStore.getState().setPlayerState('paused')
       useLocalPlayerStore.getState().setProgress(0)
       platformService.invoke('local_audio_stop').catch(() => {})
 
-      // 2. Set current track in streaming player store and trigger play
+      // 2. Set current track in streaming player store and trigger play.
+      // The queue (when provided) becomes the playback context so the
+      // streaming player can auto-advance, shuffle and loop like local.
       const streamingStore = useStreamingPlayerStore.getState()
-      streamingStore.setCurrentTrack(track)
+      streamingStore.setCurrentTrack(track, queue)
       streamingStore.setProgress(0)
       streamingStore.play()
 

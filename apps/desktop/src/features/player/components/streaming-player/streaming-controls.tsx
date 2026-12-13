@@ -1,37 +1,42 @@
+import { useHotkey } from "@tanstack/react-hotkeys"
 import { useStreamingPlayerStore } from "@/features/player/stores"
 import {
   PlayerControls,
   PlayerPlayButton,
   PlayerPreviousButton,
-  PlayerNextButton
+  PlayerNextButton,
+  PlayerShuffleButton,
+  PlayerLoopButton
 } from "@/components/ui/player"
-import { Kbd } from "@ongaku/ui"
-import { useTranslation } from "react-i18next"
 
 export function StreamingControls() {
-  const { t } = useTranslation()
   const isLoading = useStreamingPlayerStore((s) => s.playerState === "loading")
   const isPlaying = useStreamingPlayerStore((s) => s.playerState == "playing")
+  const isShuffle = useStreamingPlayerStore((s) => s.isShuffle)
+  const isLoop = useStreamingPlayerStore((s) => s.isLoop)
+  const hasQueue = useStreamingPlayerStore((s) => s.queue.length > 1)
   const togglePlay = useStreamingPlayerStore((s) => s.togglePlay)
-  const seekTo = useStreamingPlayerStore((s) => s.seekTo)
+  const nextTrack = useStreamingPlayerStore((s) => s.nextTrack)
+  const prevTrack = useStreamingPlayerStore((s) => s.prevTrack)
+  const toggleShuffle = useStreamingPlayerStore((s) => s.toggleShuffle)
+  const toggleLoop = useStreamingPlayerStore((s) => s.toggleLoop)
 
-  const handlePrevious = () => {
-    const currentProgress = useStreamingPlayerStore.getState().progress
-    seekTo(Math.max(0, currentProgress - 10))
-  }
-
-  const handleNext = () => {
-    const currentProgress = useStreamingPlayerStore.getState().progress
-    seekTo(currentProgress + 10)
-  }
+  // Same single-key shortcuts as the local player (N/P/S/R). Seek ±5s stays
+  // on ArrowLeft/ArrowRight via usePlayerShortcuts.
+  useHotkey("N", () => nextTrack())
+  useHotkey("P", () => prevTrack())
+  useHotkey("S", () => toggleShuffle())
+  useHotkey("R", () => toggleLoop())
 
   return (
     <PlayerControls>
+      <PlayerShuffleButton
+        isShuffle={isShuffle}
+        onClick={toggleShuffle}
+      />
       <PlayerPreviousButton
-        tooltip={t("player.rewind_10s")}
-        shortcut={<Kbd>←</Kbd>}
-        onClick={handlePrevious}
-        disabled={isLoading}
+        onClick={prevTrack}
+        disabled={isLoading || !hasQueue}
       />
       <PlayerPlayButton
         isPlaying={isPlaying}
@@ -39,10 +44,12 @@ export function StreamingControls() {
         onClick={togglePlay}
       />
       <PlayerNextButton
-        tooltip={t("player.forward_10s")}
-        shortcut={<Kbd>→</Kbd>}
-        onClick={handleNext}
-        disabled={isLoading}
+        onClick={nextTrack}
+        disabled={isLoading || !hasQueue}
+      />
+      <PlayerLoopButton
+        isLoop={isLoop}
+        onClick={toggleLoop}
       />
     </PlayerControls>
   )

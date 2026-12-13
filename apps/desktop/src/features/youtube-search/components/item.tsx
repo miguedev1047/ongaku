@@ -14,11 +14,12 @@ import { formatDuration } from '@/shared/helpers/format-duration'
 
 interface YoutubeCardProps {
   item: TYoutubeSearchResult
+  queue?: readonly TYoutubeSearchResult[]
 }
 
-export function SearchYoutubeItem({ item }: YoutubeCardProps) {
+export function SearchYoutubeItem({ item, queue }: YoutubeCardProps) {
   const { t } = useTranslation()
-  const actions = useSearchSongActions({ item })
+  const actions = useSearchSongActions({ item, queue })
   const selected = useSearchBatchStore((state) =>
     Boolean(state.selectedMap[item.id]),
   )

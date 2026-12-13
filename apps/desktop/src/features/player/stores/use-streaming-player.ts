@@ -6,11 +6,16 @@ import {
   syncPlayerVolume,
 } from "./volume-sync"
 import type { TYoutubeSearchResult } from "@/features/youtube-search/types"
+import { getAdjacentSong } from "@/shared/helpers/get-adjacent-song"
+import { getRandomSong } from "@/shared/helpers/get-random-song"
 
 export type StreamingPlayerState = "idle" | "loading" | "playing" | "paused"
 
 interface StreamingPlayerStore {
   currentTrack: TYoutubeSearchResult | null
+  queue: readonly TYoutubeSearchResult[]
+  isShuffle: boolean
+  isLoop: boolean
   playerState: StreamingPlayerState
   isSeeking: boolean
   hasEnded: boolean
@@ -19,7 +24,18 @@ interface StreamingPlayerStore {
   volume: number
   trackChangeTimestamp: number
 
-  setCurrentTrack: (track: TYoutubeSearchResult | null) => void
+  setCurrentTrack: (
+    track: TYoutubeSearchResult | null,
+    queue?: readonly TYoutubeSearchResult[],
+  ) => void
+  setQueue: (queue: readonly TYoutubeSearchResult[]) => void
+  removeFromQueue: (trackId: string) => void
+  setIsShuffle: (isShuffle: boolean) => void
+  setIsLoop: (isLoop: boolean) => void
+  toggleShuffle: () => void
+  toggleLoop: () => void
+  nextTrack: () => void
+  prevTrack: () => void
   setPlayerState: (state: StreamingPlayerState) => void
   setIsSeeking: (isSeeking: boolean) => void
   setDuration: (duration: number) => void
@@ -35,6 +51,9 @@ interface StreamingPlayerStore {
 export const useStreamingPlayerStore = create<StreamingPlayerStore>(
   (set, get) => ({
     currentTrack: null,
+    queue: [],
+    isShuffle: false,
+    isLoop: false,
     playerState: "idle",
     isSeeking: false,
     hasEnded: false,
@@ -43,13 +62,14 @@ export const useStreamingPlayerStore = create<StreamingPlayerStore>(
     volume: DEFAULT_PLAYER_VOLUME,
     trackChangeTimestamp: 0,
 
-    setCurrentTrack: (track) =>
+    setCurrentTrack: (track, queue) =>
       set((prev) => {
         if (prev.currentTrack?.id === track?.id && prev.currentTrack !== null) {
-          return prev
+          return queue !== undefined ? { queue } : prev
         }
         return {
           currentTrack: track,
+          queue: queue !== undefined ? queue : prev.queue,
           duration: track?.duration ?? 0,
           progress: 0,
           hasEnded: false,
@@ -57,6 +77,57 @@ export const useStreamingPlayerStore = create<StreamingPlayerStore>(
           trackChangeTimestamp: Date.now(),
         }
       }),
+    setQueue: (queue) => set({ queue }),
+    removeFromQueue: (trackId) =>
+      set((state) => ({
+        queue: state.queue.filter((t) => t.id !== trackId),
+      })),
+    setIsShuffle: (isShuffle) =>
+      set({
+        isShuffle,
+        ...(isShuffle ? { isLoop: false } : {}),
+      }),
+    setIsLoop: (isLoop) =>
+      set({
+        isLoop,
+        ...(isLoop ? { isShuffle: false } : {}),
+      }),
+    toggleShuffle: () =>
+      set((state) => {
+        const nextShuffle = !state.isShuffle
+        return {
+          isShuffle: nextShuffle,
+          ...(nextShuffle ? { isLoop: false } : {}),
+        }
+      }),
+    toggleLoop: () =>
+      set((state) => {
+        const nextLoop = !state.isLoop
+        return {
+          isLoop: nextLoop,
+          ...(nextLoop ? { isShuffle: false } : {}),
+        }
+      }),
+    nextTrack: () => {
+      const { queue, currentTrack, isShuffle } = get()
+      if (queue.length === 0) return
+      const next = isShuffle
+        ? getRandomSong(queue, currentTrack)
+        : getAdjacentSong(queue, currentTrack, 1)
+      if (!next || next.id === currentTrack?.id) return
+      get().setCurrentTrack(next)
+      get().play()
+    },
+    prevTrack: () => {
+      const { queue, currentTrack, isShuffle } = get()
+      if (queue.length === 0) return
+      const prev = isShuffle
+        ? getRandomSong(queue, currentTrack)
+        : getAdjacentSong(queue, currentTrack, -1)
+      if (!prev || prev.id === currentTrack?.id) return
+      get().setCurrentTrack(prev)
+      get().play()
+    },
 
     setPlayerState: (state) =>
       set((prev) => (prev.playerState === state ? prev : { playerState: state })),

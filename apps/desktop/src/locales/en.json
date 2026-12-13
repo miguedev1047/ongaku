@@ -671,6 +671,7 @@
   },
   "player": {
     "queue_title": "Play Queue",
+    "queue_count": "{{count}} tracks",
     "now_playing": "Now Playing",
     "empty_queue": "Queue is empty",
     "empty_queue_desc": "Play a track from your library or playlists to start filling the queue.",

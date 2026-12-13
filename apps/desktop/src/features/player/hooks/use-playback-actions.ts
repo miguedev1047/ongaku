@@ -1,4 +1,4 @@
-import { useLocalPlayerStore, useActivePlayerStore } from "@/features/player/stores"
+import { useLocalPlayerStore, useActivePlayerStore, useStreamingPlayerStore } from "@/features/player/stores"
 import { getAdjacentSong } from "@/shared/helpers/get-adjacent-song"
 import { getRandomSong } from "@/shared/helpers/get-random-song"
 
@@ -16,6 +16,11 @@ export function usePlaybackActions() {
   }
 
   const nextTrack = () => {
+    if (useActivePlayerStore.getState().activePlayer === 'streaming') {
+      useStreamingPlayerStore.getState().nextTrack()
+      return
+    }
+
     const { isShuffle, currentSong, queue, setDirection } =
       useLocalPlayerStore.getState()
 
@@ -34,6 +39,11 @@ export function usePlaybackActions() {
   }
 
   const prevTrack = () => {
+    if (useActivePlayerStore.getState().activePlayer === 'streaming') {
+      useStreamingPlayerStore.getState().prevTrack()
+      return
+    }
+
     const { isShuffle, currentSong, queue, setDirection } =
       useLocalPlayerStore.getState()
 

@@ -5,6 +5,7 @@ import { StreamingTrackInfo } from "./streaming-track-info"
 import { StreamingPlayerProgressbar } from "./streaming-progressbar"
 import { StreamingPlayerTime } from "./streaming-time"
 import { StreamingPlayerVolume } from "./streaming-volume"
+import { StreamingQueueSheet } from "./streaming-queue-sheet"
 import { Player } from "@/components/ui/player"
 
 interface StreamingPlayerProps {
@@ -33,6 +34,7 @@ export function StreamingPlayer({ position = "bottom" }: StreamingPlayerProps) {
       <div className="flex items-center justify-end gap-3 min-w-0 pl-2">
         <StreamingPlayerTime />
         <StreamingPlayerVolume position={position} />
+        <StreamingQueueSheet />
       </div>
     </Player>
   )
