@@ -10,9 +10,3 @@ pub async fn search_youtube(
         .map_err(|err| err.to_string())
 }
 
-#[tauri::command]
-pub async fn get_youtube_stream_url(video_id: String) -> Result<String, String> {
-    crate::services::youtube::get_youtube_stream_url(video_id)
-        .await
-        .map_err(|err| err.to_string())
-}

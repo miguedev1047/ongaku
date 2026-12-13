@@ -72,7 +72,6 @@ pub fn run() {
             get_binaries_info,
             get_system_health,
             search_youtube,
-            get_youtube_stream_url,
             open_folder,
             get_app_config,
             set_app_config,

@@ -3,7 +3,7 @@ use tauri_app_lib::helpers::{
 };
 use tauri_app_lib::services::errors::ServiceError;
 use tauri_app_lib::services::youtube::{
-    get_youtube_stream_url, resolve_playlist_info, resolve_url_info, search_youtube,
+    resolve_playlist_info, resolve_url_info, search_youtube, YoutubeResolveErrorCode,
 };
 
 // =========================================================================
@@ -191,69 +191,77 @@ async fn test_search_youtube_rejects_malicious_inputs_immediately() {
 }
 
 #[tokio::test]
-async fn test_get_youtube_stream_url_rejects_malicious_inputs_immediately() {
-    // Flag injection
-    let res = get_youtube_stream_url("--dump-json".to_string()).await;
-    assert!(matches!(res, Err(ServiceError::Validation(_))));
-
-    // Traversal / shell characters
-    let res2 = get_youtube_stream_url("../escape".to_string()).await;
-    assert!(matches!(res2, Err(ServiceError::Validation(_))));
-
-    let res3 = get_youtube_stream_url("id;rm -rf /".to_string()).await;
-    assert!(matches!(res3, Err(ServiceError::Validation(_))));
-
-    // Dominio externo no autorizado
-    let res4 = get_youtube_stream_url("https://malicious.org/track".to_string()).await;
-    assert!(matches!(res4, Err(ServiceError::Validation(_))));
-
-    // Esquema local peligroso
-    let res5 = get_youtube_stream_url("file:///etc/shadow".to_string()).await;
-    assert!(matches!(res5, Err(ServiceError::Validation(_))));
-}
-
-#[tokio::test]
 async fn test_resolve_url_info_rejects_malicious_inputs_immediately() {
     // Flag injection
     let res = resolve_url_info("--dump-json").await;
-    assert!(matches!(res, Err(ServiceError::Validation(_))));
+    assert!(matches!(
+        res,
+        Err(ref e) if e.code == YoutubeResolveErrorCode::InvalidUrl
+    ));
 
     let res2 = resolve_url_info("-v").await;
-    assert!(matches!(res2, Err(ServiceError::Validation(_))));
+    assert!(matches!(
+        res2,
+        Err(ref e) if e.code == YoutubeResolveErrorCode::InvalidUrl
+    ));
 
     // Dominio externo
     let res3 = resolve_url_info("https://attacker.site/video").await;
-    assert!(matches!(res3, Err(ServiceError::Validation(_))));
+    assert!(matches!(
+        res3,
+        Err(ref e) if e.code == YoutubeResolveErrorCode::InvalidUrl
+    ));
 
     // Protocolo file
     let res4 = resolve_url_info("file:///etc/hosts").await;
-    assert!(matches!(res4, Err(ServiceError::Validation(_))));
+    assert!(matches!(
+        res4,
+        Err(ref e) if e.code == YoutubeResolveErrorCode::InvalidUrl
+    ));
 
     // Vacío
     let res5 = resolve_url_info("").await;
-    assert!(matches!(res5, Err(ServiceError::Validation(_))));
+    assert!(matches!(
+        res5,
+        Err(ref e) if e.code == YoutubeResolveErrorCode::InvalidUrl
+    ));
 }
 
 #[tokio::test]
 async fn test_resolve_playlist_info_rejects_malicious_inputs_immediately() {
     // Flag injection
     let res = resolve_playlist_info("--dump-json").await;
-    assert!(matches!(res, Err(ServiceError::Validation(_))));
+    assert!(matches!(
+        res,
+        Err(ref e) if e.code == YoutubeResolveErrorCode::InvalidUrl
+    ));
 
     let res2 = resolve_playlist_info("--exec rm -rf /").await;
-    assert!(matches!(res2, Err(ServiceError::Validation(_))));
+    assert!(matches!(
+        res2,
+        Err(ref e) if e.code == YoutubeResolveErrorCode::InvalidUrl
+    ));
 
     // Dominio no autorizado
     let res3 = resolve_playlist_info("https://not-youtube.com/playlist").await;
-    assert!(matches!(res3, Err(ServiceError::Validation(_))));
+    assert!(matches!(
+        res3,
+        Err(ref e) if e.code == YoutubeResolveErrorCode::InvalidUrl
+    ));
 
     // Protocolo file
     let res4 = resolve_playlist_info("file:///dev/null").await;
-    assert!(matches!(res4, Err(ServiceError::Validation(_))));
+    assert!(matches!(
+        res4,
+        Err(ref e) if e.code == YoutubeResolveErrorCode::InvalidUrl
+    ));
 
     // Vacío
     let res5 = resolve_playlist_info("   ").await;
-    assert!(matches!(res5, Err(ServiceError::Validation(_))));
+    assert!(matches!(
+        res5,
+        Err(ref e) if e.code == YoutubeResolveErrorCode::InvalidUrl
+    ));
 }
 
 // =========================================================================

@@ -149,10 +149,6 @@ export interface CommandMap {
     args: { searchName: string; maxResults?: number }
     return: TYoutubeSearchResult[]
   }
-  get_youtube_stream_url: {
-    args: { videoId: string }
-    return: string
-  }
   open_folder: {
     args: { path: string }
     return: void
