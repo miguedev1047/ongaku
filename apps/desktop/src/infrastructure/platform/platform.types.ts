@@ -27,7 +27,11 @@ import type {
   AppUpdate,
   UpdateProgressEvent,
 } from '@/shared/types/update.types'
-import type { DownloadProgressPayload } from '@/shared/types/download.types'
+import type {
+  DownloadErrorCode,
+  DownloadErrorPayload,
+  DownloadProgressPayload,
+} from '@/shared/types/download.types'
 
 export type {
   AppUpdate,
@@ -36,6 +40,8 @@ export type {
   ImportSongsResult,
   ImportProgressPayload,
   DownloadProgressPayload,
+  DownloadErrorCode,
+  DownloadErrorPayload,
   TBinariesInfo,
   TWallpaperConfig,
   WallpaperBlur,

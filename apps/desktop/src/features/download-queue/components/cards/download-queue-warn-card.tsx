@@ -28,7 +28,9 @@ export function DownloadQueueWarnCard({
   onRemove,
 }: DownloadQueueWarnCardProps) {
   const { t } = useTranslation()
-  const errorMessage = task.error || t('download_queue.status.network_error')
+  const errorMessage = task.errorCode
+    ? t(`download_queue.errors.${task.errorCode}`)
+    : task.error || t('download_queue.status.network_error')
 
   return (
     <Attachment state='warning' orientation='horizontal-full'>

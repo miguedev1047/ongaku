@@ -1,7 +1,7 @@
 use tauri::{AppHandle, State};
 
 use crate::db::DbPool;
-pub use crate::services::download::{DownloadManagerState, DownloadProgress};
+pub use crate::services::download::{DownloadError, DownloadManagerState, DownloadProgress};
 use crate::services::playlist::PlaylistSong;
 pub use crate::services::system::BinariesInfo;
 
@@ -13,7 +13,9 @@ pub async fn download_song(
     state: State<'_, DownloadManagerState>,
     db: State<'_, DbPool>,
     app: AppHandle,
-) -> Result<PlaylistSong, String> {
+) -> Result<PlaylistSong, DownloadError> {
+    // Typed error (code + technical detail) crosses the IPC boundary so the
+    // frontend can render a localized message per code; see DownloadErrorCode.
     crate::services::download::download_and_index_song(
         &id,
         &url,
@@ -23,7 +25,6 @@ pub async fn download_song(
         app,
     )
     .await
-    .map_err(|err| err.to_string())
 }
 
 #[tauri::command]

@@ -12,6 +12,7 @@ import { playlistsQueryOpts } from '@/features/playlists/queries'
 import { librarySongsQueryOpts } from '@/features/library/queries'
 import { toast } from 'sonner'
 import i18n from '@/lib/i18n'
+import { extractDownloadError } from './download-error'
 
 export type {
   DownloadItem,
@@ -195,6 +196,7 @@ export const useDownloadQueueStore = create<DownloadQueueStore>((set, get) => ({
             downloadedBytes: 0,
             totalBytes: 0,
             error: undefined,
+            errorCode: undefined,
           },
         },
       }
@@ -283,6 +285,7 @@ export const useDownloadQueueStore = create<DownloadQueueStore>((set, get) => ({
               ...t,
               status: 'network-error',
               error: i18n.t('toasts.network.offline_download_blocked'),
+              errorCode: 'network_error',
             }
             changed = true
           }
@@ -372,18 +375,22 @@ export const useDownloadQueueStore = create<DownloadQueueStore>((set, get) => ({
             return
           }
 
-          const rawError =
-            typeof err === 'string'
-              ? err
-              : err instanceof Error
-                ? err.message
-                : i18n.t('toasts.downloads.download_failed')
+          // Typed backend error: `code` drives the localized message in the
+          // cards; `message` is yt-dlp/Rust technical detail (logs only).
+          const { code, message: detail } = extractDownloadError(err)
+          if (detail) {
+            console.error('[ONGAKU DOWNLOAD] download failed', {
+              id: task.id,
+              code,
+              detail,
+            })
+          }
 
-          const isNet = isNetworkError(rawError)
+          const isNet = code === 'network_error' || isNetworkError(detail)
           const status: DownloadTaskStatus = isNet ? 'network-error' : 'error'
-          const errorMessage = isNet
-            ? i18n.t('download_queue.status.network_error')
-            : rawError
+          const errorCode = code ?? (isNet ? 'network_error' : undefined)
+          const errorMessage =
+            detail || i18n.t('toasts.downloads.download_failed')
 
           set((prev) => {
             if (!prev.tasks[task.id]) return prev
@@ -394,6 +401,7 @@ export const useDownloadQueueStore = create<DownloadQueueStore>((set, get) => ({
                   ...prev.tasks[task.id],
                   status,
                   error: errorMessage,
+                  errorCode,
                 },
               },
             }

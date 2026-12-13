@@ -634,6 +634,19 @@
     "failed_count": "{{count}} failed",
     "saved_to": "Saved to {{playlist}}",
     "starting_download": "Starting download...",
+    "errors": {
+      "format_unavailable": "This video has no downloadable audio format.",
+      "video_unavailable": "This video is unavailable or was not found.",
+      "private_or_restricted": "This video is private or restricted.",
+      "network_error": "Network connection failed. Check your internet and try again.",
+      "forbidden": "YouTube temporarily blocked this download (403). Please try again later.",
+      "live_unsupported": "Live streams cannot be downloaded.",
+      "invalid_url": "The URL is invalid or not supported.",
+      "binaries_unavailable": "Download tools (yt-dlp / ffmpeg) are unavailable.",
+      "storage_error": "Could not save the downloaded file to your library.",
+      "internal_error": "Something went wrong while downloading.",
+      "unknown": "Download failed for an unexpected reason."
+    },
     "status": {
       "queued": "Queued",
       "downloading": "Downloading",

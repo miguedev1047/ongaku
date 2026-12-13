@@ -1,180 +1,179 @@
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
-use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::Command;
 
-use super::helpers::{locate_staged_mp3, parse_progress_line, validate_task_id};
-use super::models::DownloadProgress;
-use crate::constants::ALLOWED_YTDLP_EXTRACTORS;
-use crate::helpers::{get_bin_dir, get_staging_dir, prepare_secure_dir, prepare_song_path};
-use crate::services::errors::ServiceError;
+use super::helpers::{is_retryable_download_error, validate_task_id};
+use super::models::{DownloadError, DownloadErrorCode, DownloadProgress};
+use super::runner::{prepare_attempt_dir, run_download_attempt};
+use crate::helpers::{get_app_dir, get_bin_dir, get_staging_dir, prepare_secure_dir, prepare_song_path};
 use crate::services::system::ensure_binaries;
 use crate::services::youtube::helpers::{clean_youtube_url, validate_youtube_url};
+
+/// Client sequence per download. `None` uses yt-dlp defaults; the fallbacks
+/// matter because some clients' media URLs are rejected with HTTP 403 while
+/// others (and a fresh extraction) succeed for the same video.
+const CLIENT_ATTEMPTS: [Option<&str>; 3] = [None, Some("tv_embedded"), Some("visionos")];
+
+fn cleanup_staging(dir: &Path) {
+    let _ = fs::remove_dir_all(dir);
+}
+
+fn emit_download_done(app: &AppHandle, id: &str) {
+    let _ = app.emit(
+        "download:progress",
+        DownloadProgress {
+            id: id.to_string(),
+            progress: 0.0,
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            done: true,
+        },
+    );
+}
+
+fn append_failure_log(id: &str, attempt: usize, client: Option<&str>, err: &DownloadError) {
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    eprintln!(
+        "[ONGAKU DOWNLOAD] attempt {} client={} code={:?} id={id}\n{}",
+        attempt + 1,
+        client.unwrap_or("default"),
+        err.code,
+        err.message
+    );
+
+    let log_dir = get_app_dir().join("logs");
+    if fs::create_dir_all(&log_dir).is_ok() {
+        if let Ok(mut file) = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_dir.join("download-errors.log"))
+        {
+            let _ = writeln!(
+                file,
+                "[{timestamp}] id={id} attempt={} client={} code={:?}\n{}\n---",
+                attempt + 1,
+                client.unwrap_or("default"),
+                err.code,
+                err.message
+            );
+        }
+    }
+}
 
 pub async fn download_song_from_url<F>(
     id: &str,
     url: &str,
     target_dir: &Path,
     app: AppHandle,
-    on_spawn: F,
-) -> Result<PathBuf, ServiceError>
+    mut on_spawn: F,
+) -> Result<PathBuf, DownloadError>
 where
-    F: FnOnce(u32),
+    F: FnMut(u32),
 {
-    let safe_id = validate_task_id(id)?;
-    let validated_url = validate_youtube_url(url)?;
+    let safe_id = validate_task_id(id)
+        .map_err(|err| DownloadError::new(DownloadErrorCode::InternalError, err.to_string()))?;
+    let validated_url = validate_youtube_url(url)
+        .map_err(|err| DownloadError::new(DownloadErrorCode::InvalidUrl, err.to_string()))?;
 
-    let libraries = ensure_binaries().await?;
-    let ytdlp_path = libraries.youtube;
+    let libraries = ensure_binaries()
+        .await
+        .map_err(|err| DownloadError::new(DownloadErrorCode::BinariesUnavailable, err.to_string()))?;
     let bin_dir = get_bin_dir();
 
-    let staging_base = prepare_secure_dir(&get_staging_dir()).map_err(ServiceError::Execution)?;
-    let staging_task_dir =
-        prepare_secure_dir(&staging_base.join(safe_id)).map_err(ServiceError::Execution)?;
+    let staging_base = prepare_secure_dir(&get_staging_dir())
+        .map_err(|err| DownloadError::new(DownloadErrorCode::StorageError, err))?;
+    let staging_task_dir = prepare_secure_dir(&staging_base.join(safe_id))
+        .map_err(|err| DownloadError::new(DownloadErrorCode::StorageError, err))?;
 
     let clean_url = clean_youtube_url(&validated_url);
-    let output_template = format!(
-        "{}/%(title)s [%(id)s].%(ext)s",
-        staging_task_dir.to_string_lossy().replace('\\', "/")
-    );
 
-    let args = vec![
-        "--ignore-config".to_string(),
-        "--use-extractors".to_string(),
-        ALLOWED_YTDLP_EXTRACTORS.to_string(),
-        "--ffmpeg-location".to_string(),
-        bin_dir.to_string_lossy().to_string(),
-        "--encoding".to_string(),
-        "utf-8".to_string(),
-        "--extractor-args".to_string(),
-        "youtube:player_client=android,ios,mweb".to_string(),
-        "-x".to_string(),
-        "--audio-format".to_string(),
-        "mp3".to_string(),
-        "--embed-metadata".to_string(),
-        "--embed-thumbnail".to_string(),
-        "--no-playlist".to_string(),
-        "--no-warnings".to_string(),
-        "--max-filesize".to_string(),
-        "1G".to_string(),
-        "--socket-timeout".to_string(),
-        "30".to_string(),
-        "--retries".to_string(),
-        "3".to_string(),
-        "--progress".to_string(),
-        "--progress-template".to_string(),
-        "download-progress:%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s".to_string(),
-        "--print".to_string(),
-        "after_move:filepath".to_string(),
-        "--newline".to_string(),
-        "-o".to_string(),
-        output_template,
-        "--".to_string(),
-        clean_url,
-    ];
+    let mut last_error: Option<DownloadError> = None;
+    let mut downloaded: Option<PathBuf> = None;
 
-    let mut cmd = Command::new(&ytdlp_path);
-    cmd.args(&args);
-    cmd.stdout(Stdio::piped());
-    cmd.stderr(Stdio::piped());
+    for (attempt, client) in CLIENT_ATTEMPTS.iter().enumerate() {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_secs(2 * attempt as u64)).await;
+        }
 
-    #[cfg(target_os = "windows")]
-    cmd.creation_flags(0x08000000);
+        let attempt_dir = match prepare_attempt_dir(&staging_task_dir, attempt) {
+            Ok(dir) => dir,
+            Err(err) => {
+                last_error = Some(err);
+                break;
+            }
+        };
 
-    let mut child = cmd.spawn().map_err(|err| {
-        let _ = fs::remove_dir_all(&staging_task_dir);
-        ServiceError::Execution(format!("Failed to execute yt-dlp: {err}"))
-    })?;
-
-    if let Some(pid) = child.id() {
-        on_spawn(pid);
-    }
-
-    let stdout = child.stdout.take().ok_or_else(|| {
-        let _ = fs::remove_dir_all(&staging_task_dir);
-        ServiceError::Execution("Failed to capture stdout of yt-dlp".to_string())
-    })?;
-
-    let mut reader = BufReader::new(stdout).lines();
-    let mut last_filepath = String::new();
-
-    while let Ok(Some(line)) = reader.next_line().await {
-        let trimmed = line.trim();
-        if let Some((progress, downloaded_bytes, total_bytes)) = parse_progress_line(trimmed) {
-            let _ = app.emit(
-                "download:progress",
-                DownloadProgress {
-                    id: id.to_string(),
-                    progress,
-                    downloaded_bytes,
-                    total_bytes,
-                    done: false,
-                },
-            );
-        } else if !trimmed.is_empty()
-            && !trimmed.starts_with('[')
-            && !trimmed.starts_with("WARNING")
-            && !trimmed.starts_with("ERROR")
+        match run_download_attempt(
+            &libraries.youtube,
+            &bin_dir,
+            &clean_url,
+            &attempt_dir,
+            *client,
+            id,
+            &app,
+            |pid| on_spawn(pid),
+        )
+        .await
         {
-            last_filepath = trimmed.to_string();
+            Ok(path) => {
+                downloaded = Some(path);
+                break;
+            }
+            Err(err) => {
+                append_failure_log(id, attempt, *client, &err);
+                let retryable = is_retryable_download_error(err.code);
+                last_error = Some(err);
+                if !retryable {
+                    break;
+                }
+            }
         }
     }
 
-    let status = child.wait().await.map_err(|err| {
-        let _ = fs::remove_dir_all(&staging_task_dir);
-        ServiceError::Execution(format!("yt-dlp process error: {err}"))
-    })?;
-
-    if !status.success() {
-        let _ = fs::remove_dir_all(&staging_task_dir);
-        let _ = app.emit(
-            "download:progress",
-            DownloadProgress {
-                id: id.to_string(),
-                progress: 0.0,
-                downloaded_bytes: 0,
-                total_bytes: 0,
-                done: true,
-            },
-        );
-        return Err(ServiceError::Execution(
-            "yt-dlp download failed or was cancelled".to_string(),
-        ));
-    }
-
-    let src_file = locate_staged_mp3(&staging_task_dir, &last_filepath).ok_or_else(|| {
-        let _ = fs::remove_dir_all(&staging_task_dir);
-        ServiceError::Execution("Downloaded mp3 was not found in staging directory".to_string())
-    })?;
+    let src_file = match downloaded {
+        Some(path) => path,
+        None => {
+            cleanup_staging(&staging_task_dir);
+            emit_download_done(&app, id);
+            return Err(last_error.unwrap_or_else(|| {
+                DownloadError::new(DownloadErrorCode::Unknown, "yt-dlp download failed")
+            }));
+        }
+    };
 
     let file_name = match src_file.file_name() {
         Some(name) => name.to_os_string(),
         None => {
-            let _ = fs::remove_dir_all(&staging_task_dir);
-            return Err(ServiceError::Execution(
-                "Invalid file name from downloaded file".to_string(),
+            cleanup_staging(&staging_task_dir);
+            return Err(DownloadError::new(
+                DownloadErrorCode::StorageError,
+                "Invalid file name from downloaded file",
             ));
         }
     };
 
     let dest_file = prepare_song_path(target_dir, Path::new(&file_name)).map_err(|err| {
-        let _ = fs::remove_dir_all(&staging_task_dir);
-        ServiceError::Io(err)
+        cleanup_staging(&staging_task_dir);
+        DownloadError::new(DownloadErrorCode::StorageError, err.to_string())
     })?;
 
     if fs::rename(&src_file, &dest_file).is_err() {
         if let Err(copy_err) = fs::copy(&src_file, &dest_file) {
-            let _ = fs::remove_dir_all(&staging_task_dir);
-            return Err(ServiceError::Execution(format!(
-                "Failed to move file to playlist: {copy_err}"
-            )));
+            cleanup_staging(&staging_task_dir);
+            return Err(DownloadError::new(
+                DownloadErrorCode::StorageError,
+                format!("Failed to move file to playlist: {copy_err}"),
+            ));
         }
         let _ = fs::remove_file(&src_file);
     }
 
-    let _ = fs::remove_dir_all(&staging_task_dir);
+    cleanup_staging(&staging_task_dir);
 
     let _ = app.emit(
         "download:progress",

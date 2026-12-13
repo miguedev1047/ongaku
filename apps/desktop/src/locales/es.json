@@ -634,6 +634,19 @@
     "failed_count": "{{count}} fallida",
     "saved_to": "Guardada en {{playlist}}",
     "starting_download": "Iniciando descarga...",
+    "errors": {
+      "format_unavailable": "Este video no tiene un formato de audio descargable.",
+      "video_unavailable": "Este video no está disponible o no fue encontrado.",
+      "private_or_restricted": "Este video es privado o está restringido.",
+      "network_error": "Error de conexión. Revisa tu internet e inténtalo de nuevo.",
+      "forbidden": "YouTube bloqueó temporalmente esta descarga (403). Inténtalo más tarde.",
+      "live_unsupported": "No se pueden descargar transmisiones en vivo.",
+      "invalid_url": "La URL no es válida o no es compatible.",
+      "binaries_unavailable": "Las herramientas de descarga (yt-dlp / ffmpeg) no están disponibles.",
+      "storage_error": "No se pudo guardar el archivo descargado en tu biblioteca.",
+      "internal_error": "Algo salió mal durante la descarga.",
+      "unknown": "La descarga falló por un motivo inesperado."
+    },
     "status": {
       "queued": "En cola",
       "downloading": "Descargando",

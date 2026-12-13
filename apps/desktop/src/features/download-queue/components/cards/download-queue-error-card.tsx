@@ -33,11 +33,18 @@ export function DownloadQueueErrorCard({
   const isNetworkError = task.status === 'network-error'
   const isCancelled = task.status === 'cancelled'
 
-  const errorMessage = isNetworkError
-    ? task.error || t('download_queue.status.network_error')
-    : isCancelled
-      ? t('download_queue.status.cancelled')
-      : task.error || t('download_queue.download_failed')
+  // Typed backend code -> localized text (reactive to language changes).
+  // task.error keeps the technical detail for logs/debugging only.
+  const translatedError = task.errorCode
+    ? t(`download_queue.errors.${task.errorCode}`)
+    : undefined
+
+  const errorMessage = isCancelled
+    ? t('download_queue.status.cancelled')
+    : (translatedError ??
+      (isNetworkError
+        ? t('download_queue.status.network_error')
+        : task.error || t('download_queue.download_failed')))
 
   return (
     <Attachment

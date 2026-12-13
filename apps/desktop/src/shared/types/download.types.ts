@@ -8,6 +8,30 @@ export interface DownloadProgressPayload {
   done: boolean
 }
 
+/**
+ * Mirrors Rust `DownloadErrorCode` (services/download/models.rs).
+ * The backend sends only the code (+ a technical `message` for logs);
+ * the UI renders the localized text for the code dynamically.
+ */
+export type DownloadErrorCode =
+  | 'format_unavailable'
+  | 'video_unavailable'
+  | 'private_or_restricted'
+  | 'network_error'
+  | 'forbidden'
+  | 'live_unsupported'
+  | 'invalid_url'
+  | 'binaries_unavailable'
+  | 'storage_error'
+  | 'internal_error'
+  | 'unknown'
+
+export interface DownloadErrorPayload {
+  code: DownloadErrorCode
+  /** Technical detail from yt-dlp/Rust. For logs/debugging, not for display. */
+  message: string
+}
+
 export interface DownloadItem {
   id: string
   url: string
@@ -37,4 +61,6 @@ export interface DownloadTask {
   error?: string
   resultSong?: TPlaylistSong
   queuedAt: number
+  /** Typed backend error code; cards translate it via `download_queue.errors.<code>`. */
+  errorCode?: DownloadErrorCode
 }

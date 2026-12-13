@@ -65,8 +65,11 @@ pub async fn download_stream_audio(
         bin_dir.to_string_lossy().as_ref(),
         "--encoding",
         "utf-8",
+        // tv_embedded was the most reliable client in live tests (the
+        // android/ios/mweb clients no longer return downloadable formats,
+        // and android_vr URLs are rejected with HTTP 403).
         "--extractor-args",
-        "youtube:player_client=android,ios,mweb",
+        "youtube:player_client=tv_embedded",
         "-x",
         "--audio-format",
         "mp3",
@@ -89,7 +92,7 @@ pub async fn download_stream_audio(
     #[cfg(target_os = "windows")]
     cmd.creation_flags(0x08000000);
 
-    let mut child = cmd
+    let child = cmd
         .spawn()
         .map_err(|e| AudioPlayerError::Internal(format!("Failed to spawn yt-dlp: {e}")))?;
 
@@ -97,15 +100,30 @@ pub async fn download_stream_audio(
         on_spawn(pid);
     }
 
+    // wait_with_output drains stdout/stderr so the child never blocks on a
+    // full pipe; the stderr tail is kept for logs/diagnostics.
     let output = child
-        .wait()
+        .wait_with_output()
         .await
         .map_err(|e| AudioPlayerError::Internal(format!("Failed waiting for yt-dlp: {e}")))?;
 
-    if !output.success() {
-        return Err(AudioPlayerError::Internal(
-            "Failed to extract streaming audio from YouTube".to_string(),
-        ));
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let tail: Vec<&str> = stderr
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .rev()
+            .take(3)
+            .collect();
+        let detail = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
+        eprintln!(
+            "[ONGAKU STREAMING] yt-dlp failed video={clean_id} status={}\n{detail}",
+            output.status
+        );
+        return Err(AudioPlayerError::Internal(format!(
+            "Failed to extract streaming audio from YouTube: {detail}"
+        )));
     }
 
     find_cached_file(clean_id).ok_or_else(|| {
