@@ -9,6 +9,7 @@ import {
   createDownloadSongsFormSchema,
   type TDownloadSongsFormSchema,
 } from '@/shared/schemas/download-songs'
+import { extractResolveError } from './resolve-error'
 
 export function useDownloadSongsForm() {
   const { t } = useTranslation()
@@ -41,10 +42,17 @@ export function useDownloadSongsForm() {
         )
       }
     },
-    onError: (error: Error) => {
-      const message =
-        error.message || t('download_songs.toasts.error_resolving')
-      toast.error(message)
+    onError: (error: unknown) => {
+      // Typed backend error: show the localized text for its code;
+      // the technical detail goes to the console (dev logs) only.
+      const { code, message } = extractResolveError(error)
+      if (message) {
+        console.error('[ONGAKU RESOLVE] failed', { code, detail: message })
+      }
+      const localized = code
+        ? t(`download_songs.errors.${code}`)
+        : message || t('download_songs.toasts.error_resolving')
+      toast.error(localized)
     },
   })
 

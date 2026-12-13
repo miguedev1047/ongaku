@@ -148,13 +148,34 @@ pub fn validate_youtube_url(raw_url: &str) -> Result<String, ServiceError> {
             let list_id = validate_youtube_id_token(&list_val, 128)?;
             Ok(format!("https://www.youtube.com/playlist?list={list_id}"))
         }
+        "/album" => {
+            // YouTube Music album share links (list=OLAK5uy_...). yt-dlp 404s
+            // on the raw music.youtube.com album page, but resolves the same
+            // id as a regular playlist, so normalize to that form.
+            let list_val = parsed
+                .query_pairs()
+                .find(|(k, _)| k == "list")
+                .map(|(_, v)| v)
+                .ok_or_else(|| {
+                    ServiceError::Validation(
+                        "Missing 'list' parameter in album URL".to_string(),
+                    )
+                })?;
+            let list_id = validate_youtube_id_token(&list_val, 128)?;
+            Ok(format!("https://www.youtube.com/playlist?list={list_id}"))
+        }
         _ => {
             let segments: Vec<&str> = parsed
                 .path_segments()
                 .map(|s| s.filter(|p| !p.is_empty()).collect())
                 .unwrap_or_default();
 
-            if segments.len() == 2 && matches!(segments[0], "shorts" | "embed" | "live" | "v") {
+            if segments.len() == 2 && segments[0] == "browse" {
+                // YouTube Music browse ids (e.g. MPREb... albums) resolve
+                // directly on the music host.
+                let browse_id = validate_youtube_id_token(segments[1], 128)?;
+                Ok(format!("https://music.youtube.com/browse/{browse_id}"))
+            } else if segments.len() == 2 && matches!(segments[0], "shorts" | "embed" | "live" | "v") {
                 let video_id = validate_youtube_id_token(segments[1], 64)?;
                 Ok(format!("https://www.youtube.com/watch?v={video_id}"))
             } else {

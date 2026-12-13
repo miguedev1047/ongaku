@@ -59,6 +59,27 @@ fn test_validate_youtube_url() {
 }
 
 #[test]
+fn test_validate_youtube_album_and_browse_urls() {
+    // Music album share links normalize to the equivalent playlist URL,
+    // which yt-dlp resolves (the raw album page 404s).
+    assert_eq!(
+        validate_youtube_url(
+            "https://music.youtube.com/album?list=OLAK5uy_nFCwDZgFkfNr86THnbm_9PdNxP3czBE6c"
+        )
+        .unwrap(),
+        "https://www.youtube.com/playlist?list=OLAK5uy_nFCwDZgFkfNr86THnbm_9PdNxP3czBE6c"
+    );
+    assert_eq!(
+        validate_youtube_url("https://music.youtube.com/browse/MPREb_Fg1ZNjeDccy").unwrap(),
+        "https://music.youtube.com/browse/MPREb_Fg1ZNjeDccy"
+    );
+    assert!(matches!(
+        validate_youtube_url("https://music.youtube.com/album"),
+        Err(ServiceError::Validation(_))
+    ));
+}
+
+#[test]
 fn test_validate_search_query() {
     assert_eq!(validate_search_query("test query").unwrap(), "test query");
     assert!(matches!(

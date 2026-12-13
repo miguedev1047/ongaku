@@ -17,9 +17,9 @@ function flatten(value: Json, prefix = ""): string[] {
 }
 
 describe("desktop i18n resources", () => {
-  it("keeps the 559 leaf keys", () => {
-    expect(flatten(en)).toHaveLength(559)
-    expect(flatten(es)).toHaveLength(559)
+  it("keeps the 567 leaf keys", () => {
+    expect(flatten(en)).toHaveLength(567)
+    expect(flatten(es)).toHaveLength(567)
   })
 
   it("keeps key parity between languages", () => {

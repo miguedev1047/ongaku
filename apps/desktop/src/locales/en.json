@@ -615,6 +615,16 @@
       "error_resolving": "Could not resolve audio from this URL",
       "error_network": "Network connection error while fetching URL",
       "offline_blocked": "Cannot download while offline. Please reconnect."
+    },
+    "errors": {
+      "video_unavailable": "This video or playlist is unavailable or was not found.",
+      "private_or_restricted": "This video or playlist is private or restricted.",
+      "forbidden": "YouTube temporarily blocked this request (403). Please try again later.",
+      "network_error": "Network connection failed. Check your internet and try again.",
+      "invalid_url": "The URL is invalid or not supported.",
+      "empty_results": "No tracks were found at this URL.",
+      "binaries_unavailable": "Download tools (yt-dlp / ffmpeg) are unavailable.",
+      "unknown": "Could not resolve audio from this URL."
     }
   },
   "download_queue": {

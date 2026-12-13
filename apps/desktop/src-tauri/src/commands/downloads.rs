@@ -4,6 +4,7 @@ use crate::db::DbPool;
 pub use crate::services::download::{DownloadError, DownloadManagerState, DownloadProgress};
 use crate::services::playlist::PlaylistSong;
 pub use crate::services::system::BinariesInfo;
+pub use crate::services::youtube::YoutubeResolveError;
 
 #[tauri::command]
 pub async fn download_song(
@@ -57,17 +58,15 @@ pub fn get_binaries_info() -> Result<BinariesInfo, String> {
 #[tauri::command]
 pub async fn resolve_url_info(
     url: String,
-) -> Result<crate::services::youtube::YoutubeSearchResult, String> {
-    crate::services::youtube::resolve_url_info(&url)
-        .await
-        .map_err(|err| err.to_string())
+) -> Result<crate::services::youtube::YoutubeSearchResult, YoutubeResolveError> {
+    // Typed error crosses IPC so the toast can show a localized message per
+    // code; the technical detail stays in `message` for logs.
+    crate::services::youtube::resolve_url_info(&url).await
 }
 
 #[tauri::command]
 pub async fn resolve_playlist_info(
     url: String,
-) -> Result<Vec<crate::services::youtube::YoutubeSearchResult>, String> {
-    crate::services::youtube::resolve_playlist_info(&url)
-        .await
-        .map_err(|err| err.to_string())
+) -> Result<Vec<crate::services::youtube::YoutubeSearchResult>, YoutubeResolveError> {
+    crate::services::youtube::resolve_playlist_info(&url).await
 }
